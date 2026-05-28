@@ -13,7 +13,8 @@ import { refreshActivity } from '../../api/client'
 interface ParsedStep {
   type?: 'repeat'
   duration_sec?: number
-  duration_distance_m?: number
+  distance_m?: number
+  duration_distance_m?: number  // legacy CSV parser key
   zone?: number
   repeat_count?: number
   steps?: ParsedStep[]
@@ -25,9 +26,9 @@ function formatStep(step: ParsedStep): string {
     const label = mins >= 1 ? `${mins % 1 === 0 ? mins : mins.toFixed(1)}m` : `${step.duration_sec}s`
     return `${label} @ Z${step.zone}`
   }
-  if (step.duration_distance_m != null) {
-    const m = step.duration_distance_m
-    const label = m >= 1000 ? `${(m / 1000).toFixed(1)}km` : `${m}m`
+  const distM = step.distance_m ?? step.duration_distance_m
+  if (distM != null) {
+    const label = distM >= 1000 ? `${(distM / 1000).toFixed(1)}km` : `${distM}m`
     return `${label} @ Z${step.zone}`
   }
   return `Z${step.zone}`
