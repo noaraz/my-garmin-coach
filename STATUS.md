@@ -1,10 +1,20 @@
 # STATUS.md — GarminCoach Progress Tracker
 
-Last updated: 2026-04-25 — v1.8.4 release
+Last updated: 2026-05-28 — v1.8.5 release
 
 ## In Progress
 
 _(nothing)_
+
+---
+
+## v1.8.5 Release ✅
+
+| Task | Status |
+|------|--------|
+| Fix distance step display in WorkoutDetailPanel (distance_m field missing from ParsedStep) | ✅ |
+| 665 backend tests passing, 81% coverage | ✅ |
+| 340 frontend tests passing | ✅ |
 
 ---
 
