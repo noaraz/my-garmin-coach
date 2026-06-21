@@ -72,6 +72,12 @@ The local Docker-volume DB (`backend_data:/data/garmincoach.db`) was stamped at 
 
 ## Render Deployment Notes
 
+- **Cold-start / hosting options**: Render free tier scales to zero after 15 min idle
+  (~50s wake). Full comparison of $0 fixes (keep-alive warmer, Google Cloud Run, Oracle
+  Always Free) with free-tier math, previews, and URL tradeoffs — and the standing
+  recommendation — is in
+  [`docs/decisions/2026-06-21-hosting-cold-start-comparison.md`](../../docs/decisions/2026-06-21-hosting-cold-start-comparison.md).
+  Read it before changing hosting platform or adding a warmer.
 - **Render Shell**: Not available on the free plan. Use the "Events" tab in the Render
   dashboard to inspect build and deploy logs. To exec into a running container, upgrade
   to a paid plan.
