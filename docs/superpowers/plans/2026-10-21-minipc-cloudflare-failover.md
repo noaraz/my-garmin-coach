@@ -24,7 +24,7 @@
 1. **Leading-`v` version mismatch (`v1.8.5` vs `1.8.5`):** GitHub tags use `v1.8.5` while `frontend/package.json` uses `1.8.5`. If the Worker or `registrar` compares un-normalized strings, every request would false-mismatch and fall back to Render permanently. Tests must verify `"v1.8.5"` and `"1.8.5"` match.
 2. **Empty or missing `/app/static/VERSION` file in local dev/tests:** When running outside Docker or when the file is empty/whitespace, `resolve_app_version()` must cleanly fall back to `APP_VERSION` env var or `"dev"` without raising `FileNotFoundError`.
 3. **Malicious or malformed `tunnel_url` in `PUT /__minipc/register`:** Passing `http://...`, `https://evil.com`, or `https://abc.trycloudflare.com/path` must be rejected with `400 Bad Request` so the Worker cannot be turned into an open proxy.
-4. **Non-GET request failover (`POST` / `PUT` with JSON body):** If the Mini PC times out on a `POST /api/v1/workouts` request, the Worker must clone/buffer the request body before the primary `fetch()` so the fallback `fetch()` to Render still sends the complete body rather than failing with a disturbed/locked `ReadableStream`.
+4. **Non-GET request failover (`POST` / `PUT` with JSON body) & `Host` header rewriting:** If the Mini PC times out on a `POST /api/v1/workouts` request, the Worker must buffer the request body before the primary `fetch()` so the fallback `fetch()` to Render still sends the complete body. Additionally, forwarding the incoming `Host: garmincoach.<handle>.workers.dev` header to `*.trycloudflare.com` or `garmincoach.onrender.com` causes Cloudflare/Render to reject the request with 403/404 — the Worker must strip `Host` and set `X-Forwarded-Host` instead.
 5. **Cloudflared metrics with multiple URLs or before tunnel is ready:** `extract_tunnel_url()` must ignore `https://api.trycloudflare.com` (Cloudflare's control plane URL that appears in `cloudflared` logs/metrics) and only match the assigned tunnel hostname (`https://<subdomain>.trycloudflare.com` where subdomain is not `api`).
 
 ---
@@ -35,21 +35,21 @@
   - Modify: `Dockerfile.prod` — write `package.json` version to `/frontend/dist/VERSION` in Stage 1.
   - Modify: `backend/src/core/config.py` — add `resolve_app_version()` and `Settings.app_version`.
   - Modify: `backend/src/api/app.py` — add `X-App-Version` header in `SecurityHeadersMiddleware` and `"version"` field in `GET /api/v1/health`.
-  - Create: `backend/tests/unit/test_app_version.py` — unit + ASGI tests for version resolution, `/api/v1/health`, and `X-App-Version`.
+  - Create: `backend/tests/unit/test_app_version.py` — unit + ASGI tests (`class TestAppVersion`) for version resolution, `/api/v1/health`, and `X-App-Version`.
 - **Cloudflare Worker Router (Task 2):**
-  - Create: `deploy/cloudflare-worker/worker.mjs` — ES module Cloudflare Worker implementing control endpoints, primary->fallback routing, body buffering, version guard, and 5-minute throttled Render hot-standby ping.
+  - Create: `deploy/cloudflare-worker/worker.mjs` — ES module Cloudflare Worker implementing control endpoints, primary->fallback routing, `Host` stripping + `X-Forwarded-Host`, body buffering, version guard, and 5-minute throttled Render hot-standby ping.
   - Create: `deploy/cloudflare-worker/wrangler.toml` — Cloudflare Worker config and KV binding template.
-  - Create: `deploy/cloudflare-worker/worker.test.mjs` — `node:test` suite covering routing, failover, POST body replay, version guard, hot-standby throttling, and auth.
+  - Create: `deploy/cloudflare-worker/worker.test.mjs` — `node:test` suite covering routing, failover, POST body replay, `Host` rewriting, version guard, hot-standby throttling, and auth.
 - **Mini PC Stack, Registrar & Windows Scripts (Task 3):**
   - Create: `deploy/minipc/registrar.py` — stdlib sidecar script that extracts Quick Tunnel URL from `cloudflared` metrics, registers it with the Worker, and triggers Watchtower when `expected_version` changes.
-  - Create: `backend/tests/unit/test_minipc_registrar.py` — pytest unit tests for `registrar.py`.
+  - Create: `backend/tests/unit/test_minipc_registrar.py` — pytest unit tests (`class TestMinipcRegistrar`) for `registrar.py`.
   - Create: `deploy/minipc/docker-compose.minipc.yml` — 4-service Docker Compose stack (`app`, `cloudflared`, `registrar`, `watchtower`).
   - Create: `deploy/minipc/setup-windows.ps1` — PowerShell provisioning script (`.wslconfig` 1GB cap, `C:\garmincoach` directory, scheduled task for headless startup).
   - Create: `deploy/minipc/README.md` — step-by-step guide (OpenSSH Server setup on Windows + Cloudflare Worker deployment + SSH commands from Mac).
 - **Release Pipeline & Docs (Task 4):**
   - Modify: `.github/workflows/release.yml` — build & push `ghcr.io/noaraz/my-garmin-coach` image, trigger Render deploy, notify Cloudflare Worker `POST /__minipc/release`.
   - Modify: `.claude/commands/release.md` — add `CLOUDFLARE_WORKER_URL` / `MINIPC_SYNC_SECRET` pre-flight check and Worker/Mini PC post-deploy verification.
-  - Modify: `RELEASING.md`, `STATUS.md`, `PLAN.md` — document dual deploy flow and update project status.
+  - Modify: `RELEASING.md`, `STATUS.md`, `PLAN.md`, `CLAUDE.md`, `features/infrastructure/PLAN.md`, `features/infrastructure/CLAUDE.md`, `docs/decisions/2026-06-21-hosting-cold-start-comparison.md` — document dual deploy flow and update all required wrap-up docs.
 
 ---
 
@@ -79,35 +79,49 @@ from src.api.app import create_app
 from src.core.config import get_settings, resolve_app_version
 
 
-def test_resolve_app_version_prefers_static_file_and_strips_v(tmp_path: Path) -> None:
-    version_file = tmp_path / "VERSION"
-    version_file.write_text("v1.8.5\n", encoding="utf-8")
-    assert resolve_app_version(static_version_file=version_file, env_version="v9.9.9") == "1.8.5"
+class TestAppVersion:
+    def test_resolve_app_version_when_static_file_exists_prefers_file_and_strips_v(
+        self, tmp_path: Path
+    ) -> None:
+        version_file = tmp_path / "VERSION"
+        version_file.write_text("v1.8.5\n", encoding="utf-8")
+        assert (
+            resolve_app_version(static_version_file=version_file, env_version="v9.9.9")
+            == "1.8.5"
+        )
 
+    def test_resolve_app_version_when_file_missing_falls_back_to_env(
+        self, tmp_path: Path
+    ) -> None:
+        missing = tmp_path / "MISSING"
+        assert (
+            resolve_app_version(static_version_file=missing, env_version="v1.9.0")
+            == "1.9.0"
+        )
 
-def test_resolve_app_version_falls_back_to_env_when_file_missing(tmp_path: Path) -> None:
-    missing = tmp_path / "MISSING"
-    assert resolve_app_version(static_version_file=missing, env_version="v1.9.0") == "1.9.0"
+    def test_resolve_app_version_when_file_empty_and_no_env_returns_dev(
+        self, tmp_path: Path
+    ) -> None:
+        empty_file = tmp_path / "VERSION"
+        empty_file.write_text("   \n", encoding="utf-8")
+        assert resolve_app_version(static_version_file=empty_file, env_version="") == "dev"
 
-
-def test_resolve_app_version_falls_back_to_dev_when_file_empty_and_no_env(tmp_path: Path) -> None:
-    empty_file = tmp_path / "VERSION"
-    empty_file.write_text("   \n", encoding="utf-8")
-    assert resolve_app_version(static_version_file=empty_file, env_version="") == "dev"
-
-
-async def test_health_endpoint_and_response_header_include_version(monkeypatch: object) -> None:
-    get_settings.cache_clear()
-    monkeypatch.setenv("APP_VERSION", "v1.8.5")  # type: ignore[attr-defined]
-    try:
-        app = create_app()
-        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-            resp = await client.get("/api/v1/health")
-        assert resp.status_code == 200
-        assert resp.json() == {"status": "ok", "version": "1.8.5"}
-        assert resp.headers.get("X-App-Version") == "1.8.5"
-    finally:
+    async def test_health_endpoint_and_response_header_include_normalized_version(
+        self, monkeypatch: object
+    ) -> None:
         get_settings.cache_clear()
+        monkeypatch.setenv("APP_VERSION", "v1.8.5")  # type: ignore[attr-defined]
+        try:
+            app = create_app()
+            async with AsyncClient(
+                transport=ASGITransport(app=app), base_url="http://test"
+            ) as client:
+                resp = await client.get("/api/v1/health")
+            assert resp.status_code == 200
+            assert resp.json() == {"status": "ok", "version": "1.8.5"}
+            assert resp.headers.get("X-App-Version") == "1.8.5"
+        finally:
+            get_settings.cache_clear()
 ```
 
 - [ ] **Step 2: Run the test to verify it fails**
@@ -365,6 +379,38 @@ test("Preserves POST request body when failing over from Mini PC to Render", asy
   assert.equal(resp.headers.get("X-Served-By"), "render-fallback");
   assert.equal(renderReceivedBody, payload);
 });
+
+test("Strips incoming Host header and sets X-Forwarded-Host on forwarded requests", async () => {
+  const kv = createMockKV({
+    MINIPC_TUNNEL_URL: "https://happy-fox.trycloudflare.com",
+    LAST_RENDER_PING_MS: String(Date.now()),
+  });
+  const env = {
+    GARMINCOACH_KV: kv,
+    MINIPC_SYNC_SECRET: "sec",
+    RENDER_ORIGIN: "https://garmincoach.onrender.com",
+  };
+  const ctx = createCtx();
+  let forwardedHeaders = null;
+
+  const mockFetch = async (_url, init) => {
+    forwardedHeaders = new Headers(init?.headers);
+    return new Response("ok", { status: 200, headers: { "X-App-Version": "1.8.5" } });
+  };
+
+  await worker.fetch(
+    new Request("https://garmincoach.test.workers.dev/api/v1/health", {
+      headers: { Host: "garmincoach.test.workers.dev", Cookie: "refresh_token=abc" },
+    }),
+    env,
+    ctx,
+    mockFetch
+  );
+
+  assert.equal(forwardedHeaders.get("Host"), null);
+  assert.equal(forwardedHeaders.get("X-Forwarded-Host"), "garmincoach.test.workers.dev");
+  assert.equal(forwardedHeaders.get("Cookie"), "refresh_token=abc");
+});
 ```
 
 - [ ] **Step 2: Run the test to verify it fails**
@@ -435,60 +481,68 @@ registrar = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(registrar)
 
 
-def test_extract_tunnel_url_ignores_api_host_and_returns_quick_tunnel() -> None:
-    sample_metrics = """
-    # HELP cloudflared_tunnel_user_hostnames_counts
-    cloudflared_control{url="https://api.trycloudflare.com"} 1
-    cloudflared_tunnel_user_hostnames_counts{userHostname="https://bright-calm-meadow.trycloudflare.com"} 1
-    """
-    assert (
-        registrar.extract_tunnel_url(sample_metrics)
-        == "https://bright-calm-meadow.trycloudflare.com"
-    )
+class TestMinipcRegistrar:
+    def test_extract_tunnel_url_when_metrics_contain_api_and_user_host_returns_user_host(
+        self,
+    ) -> None:
+        sample_metrics = """
+        # HELP cloudflared_tunnel_user_hostnames_counts
+        cloudflared_control{url="https://api.trycloudflare.com"} 1
+        cloudflared_tunnel_user_hostnames_counts{userHostname="https://bright-calm-meadow.trycloudflare.com"} 1
+        """
+        assert (
+            registrar.extract_tunnel_url(sample_metrics)
+            == "https://bright-calm-meadow.trycloudflare.com"
+        )
 
+    def test_should_trigger_watchtower_when_versions_compared_normalizes_leading_v(
+        self,
+    ) -> None:
+        assert registrar.should_trigger_watchtower("v1.8.5", "1.8.5") is False
+        assert registrar.should_trigger_watchtower("1.8.5", "v1.8.6") is True
+        assert registrar.should_trigger_watchtower("1.8.5", None) is False
+        assert registrar.should_trigger_watchtower("1.8.5", "dev") is False
 
-def test_should_trigger_watchtower_normalizes_leading_v() -> None:
-    assert registrar.should_trigger_watchtower("v1.8.5", "1.8.5") is False
-    assert registrar.should_trigger_watchtower("1.8.5", "v1.8.6") is True
-    assert registrar.should_trigger_watchtower("1.8.5", None) is False
-    assert registrar.should_trigger_watchtower("1.8.5", "dev") is False
+    def test_sync_once_when_tunnel_changes_and_version_stale_registers_and_updates(
+        self,
+    ) -> None:
+        calls: list[tuple[str, str, dict[str, str], bytes | None]] = []
 
+        def fake_get(url: str) -> str:
+            if "cloudflared:2000/metrics" in url:
+                return 'userHostname="https://swift-green-owl.trycloudflare.com"'
+            if "/__minipc/status" in url:
+                return '{"minipc_configured": true, "expected_version": "1.9.0"}'
+            if "app:8000/api/v1/health" in url:
+                return '{"status": "ok", "version": "1.8.5"}'
+            raise AssertionError(f"Unexpected GET {url}")
 
-def test_sync_once_registers_new_tunnel_and_triggers_watchtower_on_version_mismatch() -> None:
-    calls: list[tuple[str, str, dict[str, str], bytes | None]] = []
+        def fake_request(
+            method: str, url: str, headers: dict[str, str], body: bytes | None
+        ) -> int:
+            calls.append((method, url, headers, body))
+            return 200
 
-    def fake_get(url: str) -> str:
-        if "cloudflared:2000/metrics" in url:
-            return 'userHostname="https://swift-green-owl.trycloudflare.com"'
-        if "/__minipc/status" in url:
-            return '{"minipc_configured": true, "expected_version": "1.9.0"}'
-        if "app:8000/api/v1/health" in url:
-            return '{"status": "ok", "version": "1.8.5"}'
-        raise AssertionError(f"Unexpected GET {url}")
+        cfg = registrar.RegistrarConfig(
+            worker_url="https://garmincoach.noa.workers.dev",
+            sync_secret="sync-secret",
+            watchtower_token="wt-secret",
+        )
+        state = registrar.sync_once(
+            state={"last_tunnel_url": None},
+            config=cfg,
+            http_get=fake_get,
+            http_request=fake_request,
+        )
 
-    def fake_request(method: str, url: str, headers: dict[str, str], body: bytes | None) -> int:
-        calls.append((method, url, headers, body))
-        return 200
-
-    cfg = registrar.RegistrarConfig(
-        worker_url="https://garmincoach.noa.workers.dev",
-        sync_secret="sync-secret",
-        watchtower_token="wt-secret",
-    )
-    state = registrar.sync_once(
-        state={"last_tunnel_url": None},
-        config=cfg,
-        http_get=fake_get,
-        http_request=fake_request,
-    )
-
-    assert state["last_tunnel_url"] == "https://swift-green-owl.trycloudflare.com"
-    assert any(
-        m == "PUT" and u.endswith("/__minipc/register") for m, u, _, _ in calls
-    )
-    assert any(
-        m == "POST" and u == "http://watchtower:8080/v1/update" for m, u, _, _ in calls
-    )
+        assert state["last_tunnel_url"] == "https://swift-green-owl.trycloudflare.com"
+        assert any(
+            m == "PUT" and u.endswith("/__minipc/register") for m, u, _, _ in calls
+        )
+        assert any(
+            m == "POST" and u == "http://watchtower:8080/v1/update"
+            for m, u, _, _ in calls
+        )
 ```
 
 - [ ] **Step 2: Run pytest to verify it fails**
@@ -535,6 +589,9 @@ git commit -m "feat(infra): add Mini PC Docker stack, tunnel registrar, and Wind
 - Modify: `docs/decisions/2026-06-21-hosting-cold-start-comparison.md:1-10`
 - Modify: `PLAN.md`
 - Modify: `STATUS.md`
+- Modify: `CLAUDE.md`
+- Modify: `features/infrastructure/PLAN.md`
+- Modify: `features/infrastructure/CLAUDE.md`
 
 **Interfaces:**
 - Consumes:
@@ -558,14 +615,14 @@ In `.github/workflows/release.yml`:
     -d "{\"version\":\"${VERSION}\"}"
   ```
 
-- [ ] **Step 2: Update `.claude/commands/release.md`, `RELEASING.md`, `docs/decisions/2026-06-21-hosting-cold-start-comparison.md`, `PLAN.md`, and `STATUS.md`**
+- [ ] **Step 2: Update `.claude/commands/release.md`, `RELEASING.md`, `docs/decisions/2026-06-21-hosting-cold-start-comparison.md`, `PLAN.md`, `STATUS.md`, `CLAUDE.md`, `features/infrastructure/PLAN.md`, and `features/infrastructure/CLAUDE.md`**
 
 1. In `.claude/commands/release.md`:
    - Step 6: check `CLOUDFLARE_WORKER_URL` and `MINIPC_SYNC_SECRET` in `gh secret list`.
    - Step 10 & 11: document dual deploy verification (checking `/api/v1/health` version on both `garmincoach.onrender.com` and the Cloudflare Worker URL, plus `X-Served-By`).
 2. In `RELEASING.md`: update workflow table and release diagram to reflect `ghcr.io` image push + Render migration/deploy + Cloudflare Worker version notification.
 3. In `docs/decisions/2026-06-21-hosting-cold-start-comparison.md`: update status header to link to `docs/superpowers/specs/2026-10-21-minipc-cloudflare-failover-design.md`.
-4. In `PLAN.md` and `STATUS.md`: record the Mini PC + Cloudflare Worker Failover infrastructure addition.
+4. In `PLAN.md`, `STATUS.md`, `CLAUDE.md`, `features/infrastructure/PLAN.md`, and `features/infrastructure/CLAUDE.md`: record the Mini PC + Cloudflare Worker Failover infrastructure addition and patterns (per `wrap-up-docs-check`).
 
 - [ ] **Step 3: Run full test verification**
 
@@ -575,7 +632,7 @@ Expected: PASS (all unit and Worker tests pass)
 - [ ] **Step 4: Commit Task 4**
 
 ```bash
-git add .github/workflows/release.yml .claude/commands/release.md RELEASING.md docs/decisions/2026-06-21-hosting-cold-start-comparison.md PLAN.md STATUS.md
+git add .github/workflows/release.yml .claude/commands/release.md RELEASING.md docs/decisions/2026-06-21-hosting-cold-start-comparison.md PLAN.md STATUS.md CLAUDE.md features/infrastructure/PLAN.md features/infrastructure/CLAUDE.md
 git commit -m "ci(release): publish ghcr.io image and notify Cloudflare Worker on release"
 ```
 

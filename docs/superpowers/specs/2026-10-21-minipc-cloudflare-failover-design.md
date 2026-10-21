@@ -104,7 +104,7 @@ For every normal request:
    - Look up `MINIPC_TUNNEL_URL` and `EXPECTED_VERSION` from KV.
    - If `MINIPC_TUNNEL_URL` exists, forward the request to `MINIPC_TUNNEL_URL` with:
      - **2.5-second timeout** for initial connection/response headers on standard requests (30s for `/api/v1/sync/*` and `/api/v1/calendar/activities/export` once Mini PC is known healthy).
-     - Forwarded `Host`, cookies, headers, and body.
+     - Forwarded cookies, headers (with `Host` stripped so `fetch` uses the target origin's hostname and `X-Forwarded-Host` set to the Worker's hostname), and buffered body.
    - **Success criteria:**
      - Response status is `< 500` (not `502`/`503`/`504`/`530` Cloudflare tunnel errors), **AND**
      - If `EXPECTED_VERSION` is set in KV, the response header `X-App-Version` matches `EXPECTED_VERSION`.
