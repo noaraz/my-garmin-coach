@@ -43,6 +43,7 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         )
         response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
         response.headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()"
+        response.headers["X-App-Version"] = get_settings().app_version
         return response
 
 
@@ -84,7 +85,7 @@ def create_app() -> FastAPI:
 
     @application.get("/api/v1/health")
     async def health() -> dict:
-        return {"status": "ok"}
+        return {"status": "ok", "version": settings.app_version}
 
     application.include_router(admin_router)
     application.include_router(auth_router)

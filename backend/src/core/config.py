@@ -1,10 +1,16 @@
 from __future__ import annotations
 
+import os
 from functools import lru_cache
+from pathlib import Path
 from urllib.parse import urlparse
 
 from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings
+
+_DEFAULT_STATIC_VERSION_FILE = (
+    Path(__file__).resolve().parent.parent.parent / "static" / "VERSION"
+)
 
 _DEV_SECRETS = {
     "dev-jwt-secret-change-in-prod",
@@ -14,9 +20,31 @@ _DEV_SECRETS = {
 }
 
 
+def resolve_app_version(
+    static_version_file: Path | None = None, env_version: str | None = None
+) -> str:
+    version_file = (
+        static_version_file
+        if static_version_file is not None
+        else _DEFAULT_STATIC_VERSION_FILE
+    )
+    if version_file.is_file():
+        file_val = version_file.read_text(encoding="utf-8").strip().lstrip("v").strip()
+        if file_val:
+            return file_val
+    raw_env = (
+        env_version if env_version is not None else os.environ.get("APP_VERSION", "")
+    )
+    env_val = raw_env.strip().lstrip("v").strip()
+    if env_val:
+        return env_val
+    return "dev"
+
+
 class Settings(BaseSettings):
     database_url: str = "sqlite+aiosqlite:////data/garmincoach.db"
     environment: str = "development"
+    app_version: str = ""
     cors_origins: list[str] = ["http://localhost:5173", "http://localhost:3000"]
 
     @field_validator("cors_origins", mode="before")
@@ -67,6 +95,7 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def enforce_prod_secrets(self) -> Settings:
+        self.app_version = resolve_app_version(env_version=self.app_version)
         if self.environment == "production":
             if self.jwt_secret in _DEV_SECRETS:
                 raise ValueError(
@@ -83,6 +112,6 @@ class Settings(BaseSettings):
         return self
 
 
-@lru_cache()
+@lru_cache
 def get_settings() -> Settings:
     return Settings()

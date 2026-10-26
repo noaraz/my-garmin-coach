@@ -9,6 +9,7 @@ ARG GOOGLE_CLIENT_ID
 ENV VITE_GOOGLE_CLIENT_ID=$GOOGLE_CLIENT_ID
 ENV NODE_ENV=production
 RUN npm run build
+RUN node -p "require('./package.json').version" > /frontend/dist/VERSION
 
 # Stage 2: Python backend + static files
 FROM python:3.11-slim AS backend
