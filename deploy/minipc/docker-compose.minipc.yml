@@ -1,0 +1,54 @@
+services:
+  app:
+    image: ghcr.io/noaraz/my-garmin-coach:latest
+    env_file:
+      - .env.prod
+    # Render is sole owner of DB migrations (alembic upgrade head).
+    # Mini PC starts uvicorn directly against the shared Neon PostgreSQL DB.
+    command: ["uvicorn", "src.api.app:app", "--host", "0.0.0.0", "--port", "8000"]
+    expose:
+      - "8000"
+    restart: unless-stopped
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    command:
+      - "tunnel"
+      - "--no-autoupdate"
+      - "--metrics"
+      - "0.0.0.0:2000"
+      - "--url"
+      - "http://app:8000"
+    depends_on:
+      - app
+    restart: unless-stopped
+
+  registrar:
+    image: python:3.11-slim
+    volumes:
+      - ./registrar.py:/app/registrar.py:ro
+    environment:
+      - WORKER_URL=${WORKER_URL}
+      - MINIPC_SYNC_SECRET=${MINIPC_SYNC_SECRET}
+      - WATCHTOWER_HTTP_API_TOKEN=${WATCHTOWER_HTTP_API_TOKEN}
+    command: ["python", "-u", "/app/registrar.py"]
+    depends_on:
+      - app
+      - cloudflared
+      - watchtower
+    restart: unless-stopped
+
+  watchtower:
+    image: containrrr/watchtower:latest
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      - WATCHTOWER_HTTP_API_TOKEN=${WATCHTOWER_HTTP_API_TOKEN}
+    command:
+      - "--http-api-update"
+      - "--http-api-periodic-polls"
+      - "--interval"
+      - "3600"
+      - "--cleanup"
+      - "app"
+    restart: unless-stopped
