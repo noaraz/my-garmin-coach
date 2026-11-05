@@ -1,7 +1,7 @@
 # Hosting & Cold-Start Options — Comparison & Decision Record
 
 **Date:** 2026-06-21
-**Status:** Decision pending (this is a reference doc, not yet an implementation spec)
+**Status:** Superseded / Implemented via Hybrid Mini PC + Cloudflare Worker Failover (`docs/superpowers/specs/2026-10-21-minipc-cloudflare-failover-design.md`)
 **Author:** brainstorming session (Noa + Claude)
 
 ## Why this doc exists

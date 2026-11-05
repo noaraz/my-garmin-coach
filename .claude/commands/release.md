@@ -141,8 +141,10 @@ git log --oneline -5
 # 4. Check if any Alembic migration files were added in commits since last tag
 git diff $(git describe --tags --abbrev=0)..HEAD --name-only | grep alembic/versions || echo "No migrations in this release"
 
-# 5. Verify RENDER_DEPLOY_HOOK_URL is set in GitHub Actions secrets
+# 5. Verify RENDER_DEPLOY_HOOK_URL, CLOUDFLARE_WORKER_URL, and MINIPC_SYNC_SECRET are set in GitHub Actions secrets
 gh secret list | grep RENDER_DEPLOY_HOOK_URL || echo "WARNING: RENDER_DEPLOY_HOOK_URL not found"
+gh secret list | grep CLOUDFLARE_WORKER_URL || echo "WARNING: CLOUDFLARE_WORKER_URL not found"
+gh secret list | grep MINIPC_SYNC_SECRET || echo "WARNING: MINIPC_SYNC_SECRET not found"
 ```
 
 Present verified results, then ask the user to confirm any items you could not auto-verify:
@@ -152,6 +154,7 @@ Present verified results, then ask the user to confirm any items you could not a
 > - [auto] Working tree: clean / <issues found>
 > - [auto] Alembic migrations in this release: yes/no
 > - [auto] `RENDER_DEPLOY_HOOK_URL` secret: present / NOT FOUND
+> - [auto] `CLOUDFLARE_WORKER_URL` & `MINIPC_SYNC_SECRET` secrets: present / NOT FOUND
 > - [ ] All features for this release are merged to `main` — please confirm
 
 ---
@@ -230,14 +233,14 @@ After pushing, print:
 The tag push from step 6 triggers the Release workflow. The pipeline pauses for your approval after tests:
 
 ```
-security-and-tests → [APPROVAL GATE] → create-release → deploy to Render
+security-and-tests → [APPROVAL GATE] → create-release → deploy to Render & Mini PC (ghcr.io + Cloudflare Worker)
 ```
 
 **What happens:**
 1. Tests + security checks run automatically (~3 min)
 2. GitHub pauses and sends you an email: *"Your workflow is waiting for approval"*
 3. **You review** → go to **GitHub → Actions → Release workflow → Review deployments** → Approve or Reject
-4. If approved: GitHub Release is created, then Render deploy fires
+4. If approved: GitHub Release is created, `ghcr.io/noaraz/my-garmin-coach` is built and pushed, Render deploy hook fires (runs `alembic upgrade head`), and the Cloudflare Worker `EXPECTED_VERSION` is updated (which triggers Watchtower on the Mini PC via `registrar.py`)
 5. If rejected: pipeline stops — no release, no deploy
 
 Monitor:
@@ -261,10 +264,11 @@ If the deploy hook isn't set up yet:
 
 ## 11. Post-Deploy Verification
 
-After Render shows the deploy as live:
+After Render and the Mini PC complete the update:
 
-> - [ ] Visit `https://garmincoach.onrender.com` — app loads
-> - [ ] Sidebar shows `v<VERSION>` (not `-dev` suffix, not a stale version number)
+> - [ ] Check `curl -s https://garmincoach.onrender.com/api/v1/health` returns `{"status":"ok","version":"<VERSION without v>"}`
+> - [ ] Check `curl -i -s $CLOUDFLARE_WORKER_URL/api/v1/health` returns `{"status":"ok","version":"<VERSION without v>"}` and `X-Served-By: minipc` (once Mini PC Watchtower pulls the new image)
+> - [ ] Visit production URL — app loads and sidebar shows `v<VERSION>` (not `-dev` suffix, not a stale version number)
 > - [ ] Login works
 > - [ ] If first deploy: create admin user via Render Shell (see below)
 > - [ ] If Garmin was connected: reconnect in Settings (HKDF change invalidated old tokens)

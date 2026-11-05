@@ -123,6 +123,14 @@ See **`RELEASING.md`** at the repo root — versioning scheme, full workflow, Gi
 
 - [ ] After Render deploy is verified: follow `RELEASING.md` to tag `v1.0.0` and create GitHub Release
 
+### Hybrid Mini PC Primary + Cloudflare Worker Failover ✅ (2026-10-21)
+See **`docs/superpowers/specs/2026-10-21-minipc-cloudflare-failover-design.md`** and **`deploy/minipc/README.md`**.
+
+- [x] Bake `frontend/package.json` version into `/app/static/VERSION` in `Dockerfile.prod` and expose normalized `version` in `/api/v1/health` + `X-App-Version` middleware header
+- [x] Create Cloudflare Worker (`deploy/cloudflare-worker/worker.mjs`) routing to Mini PC Quick Tunnel (`*.trycloudflare.com`) when online and matching `EXPECTED_VERSION`, falling back to Render (`garmincoach.onrender.com`) with 5-minute hot-standby Render background warming
+- [x] Create Mini PC compose stack (`deploy/minipc/docker-compose.minipc.yml` — `uvicorn` only, Render remains sole owner of `alembic upgrade head`), `registrar.py` sidecar, and `setup-windows.ps1`
+- [x] Update `.github/workflows/release.yml` to push `ghcr.io/noaraz/my-garmin-coach`, trigger Render deploy, and notify Cloudflare Worker `POST /__minipc/release`
+
 ---
 
 ## Reference: pyproject.toml

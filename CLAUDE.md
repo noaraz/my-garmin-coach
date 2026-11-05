@@ -20,7 +20,7 @@ Replaces TrainingPeaks for self-coached athletes.
 | Garmin     | python-garminconnect 0.3.x (native DI OAuth) + garth 0.5.x (V1 fallback) |
 | Auth       | python-jose (JWT) + passlib (bcrypt) + Fernet |
 | Testing    | pytest + Vitest + React Testing Library      |
-| Infra      | Docker Compose (dev + prod) → Render         |
+| Infra      | Docker Compose (dev + prod) → Mini PC primary + Render fallback via Cloudflare Worker |
 
 ---
 
