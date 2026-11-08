@@ -4,7 +4,14 @@ import importlib.util
 import sys
 from pathlib import Path
 
+import pytest
+
 _REGISTRAR_PATH = Path(__file__).resolve().parents[3] / "deploy" / "minipc" / "registrar.py"
+if not _REGISTRAR_PATH.exists():
+    pytest.skip(
+        "deploy/minipc/registrar.py not mounted in this container (runs on host/CI)",
+        allow_module_level=True,
+    )
 _spec = importlib.util.spec_from_file_location("minipc_registrar", _REGISTRAR_PATH)
 assert _spec and _spec.loader
 registrar = importlib.util.module_from_spec(_spec)
