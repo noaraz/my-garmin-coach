@@ -5,7 +5,7 @@ requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.104",
     "uvicorn[standard]>=0.24",
-    "sqlmodel>=0.0.14",
+    "sqlmodel>=0.0.14,<0.0.21",
     "sqlalchemy[asyncio]>=2.0",
     "aiosqlite>=0.19",
     "garminconnect>=0.3.2,<0.4",
