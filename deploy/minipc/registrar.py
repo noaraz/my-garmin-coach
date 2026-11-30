@@ -51,15 +51,21 @@ def should_trigger_watchtower(
 
 
 def _default_http_get(url: str) -> str:
-    req = urllib.request.Request(url, method="GET")
-    with urllib.request.urlopen(req, timeout=5) as resp:
+    req = urllib.request.Request(
+        url,
+        headers={"User-Agent": "garmincoach-minipc-registrar/1.0"},
+        method="GET",
+    )
+    with urllib.request.urlopen(req, timeout=10) as resp:
         return resp.read().decode("utf-8", errors="replace")
 
 
 def _default_http_request(
     method: str, url: str, headers: dict[str, str], body: bytes | None
 ) -> int:
-    req = urllib.request.Request(url, data=body, headers=headers, method=method)
+    all_headers = dict(headers)
+    all_headers.setdefault("User-Agent", "garmincoach-minipc-registrar/1.0")
+    req = urllib.request.Request(url, data=body, headers=all_headers, method=method)
     with urllib.request.urlopen(req, timeout=10) as resp:
         return int(resp.status)
 
@@ -89,6 +95,7 @@ def sync_once(
         )
         if 200 <= status_code < 300:
             next_state["last_tunnel_url"] = tunnel_url
+            print(f"[registrar] registered tunnel: {tunnel_url}", flush=True)
 
     worker_status_raw = http_get(f"{worker_base}/__minipc/status")
     worker_status = json.loads(worker_status_raw)
