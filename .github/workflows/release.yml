@@ -132,11 +132,11 @@ jobs:
         run: curl -f -X POST "${{ secrets.RENDER_DEPLOY_HOOK_URL }}"
 
       - name: Notify Cloudflare Worker of new release
-        if: ${{ secrets.CLOUDFLARE_WORKER_URL != '' && secrets.MINIPC_SYNC_SECRET != '' }}
         env:
           CLOUDFLARE_WORKER_URL: ${{ secrets.CLOUDFLARE_WORKER_URL }}
           MINIPC_SYNC_SECRET: ${{ secrets.MINIPC_SYNC_SECRET }}
           GITHUB_REF_NAME: ${{ github.ref_name }}
+        if: env.CLOUDFLARE_WORKER_URL != '' && env.MINIPC_SYNC_SECRET != ''
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
           curl -f -X POST "${CLOUDFLARE_WORKER_URL%/}/__minipc/release" \
