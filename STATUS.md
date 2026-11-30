@@ -1,6 +1,6 @@
 # STATUS.md — GarminCoach Progress Tracker
 
-Last updated: 2026-10-21 — Mini PC + Cloudflare Worker Failover
+Last updated: 2026-11-30 — v1.9.0 Release
 
 ## In Progress
 
@@ -8,7 +8,7 @@ _(nothing)_
 
 ---
 
-## Mini PC + Cloudflare Worker Failover ✅ (2026-10-21)
+## v1.9.0 Release ✅
 
 | Task | Status |
 |------|--------|
