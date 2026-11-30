@@ -126,12 +126,19 @@ def main() -> None:
     )
     interval_seconds = int(os.environ.get("SYNC_INTERVAL_SECONDS", "15"))
     state: dict[str, str | None] = {"last_tunnel_url": None}
+    last_error: str | None = None
 
     while True:
         try:
             state = sync_once(state=state, config=config)
+            if last_error is not None:
+                print("[registrar] connection restored", flush=True)
+                last_error = None
         except (urllib.error.URLError, json.JSONDecodeError, KeyError, OSError) as exc:
-            print(f"[registrar] sync tick error: {exc}", flush=True)
+            err_msg = str(exc)
+            if err_msg != last_error:
+                print(f"[registrar] sync tick error: {err_msg}", flush=True)
+                last_error = err_msg
         time.sleep(interval_seconds)
 
 
