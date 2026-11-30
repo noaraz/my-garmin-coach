@@ -101,9 +101,45 @@ jobs:
           make_latest: true
 
   deploy:
-    name: Deploy to Render
+    name: Deploy to Render & Mini PC
     needs: create-release
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     steps:
-      - name: Trigger Render deploy
+      - uses: actions/checkout@v4
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push production image to ghcr.io
+        run: |
+          IMAGE="ghcr.io/noaraz/my-garmin-coach"
+          TAG="${{ github.ref_name }}"
+          docker build -f Dockerfile.prod \
+            --build-arg GOOGLE_CLIENT_ID="${{ secrets.GOOGLE_CLIENT_ID }}" \
+            -t "${IMAGE}:${TAG}" \
+            -t "${IMAGE}:latest" .
+          docker push "${IMAGE}:${TAG}"
+          docker push "${IMAGE}:latest"
+
+      - name: Trigger Render deploy (runs alembic upgrade head)
         run: curl -f -X POST "${{ secrets.RENDER_DEPLOY_HOOK_URL }}"
+
+      - name: Notify Cloudflare Worker of new release
+        env:
+          CLOUDFLARE_WORKER_URL: ${{ secrets.CLOUDFLARE_WORKER_URL }}
+          MINIPC_SYNC_SECRET: ${{ secrets.MINIPC_SYNC_SECRET }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+        if: env.CLOUDFLARE_WORKER_URL != '' && env.MINIPC_SYNC_SECRET != ''
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          curl -f -X POST "${CLOUDFLARE_WORKER_URL%/}/__minipc/release" \
+            -H "Authorization: Bearer ${MINIPC_SYNC_SECRET}" \
+            -H "Content-Type: application/json" \
+            -d "{\"version\":\"${VERSION}\"}"

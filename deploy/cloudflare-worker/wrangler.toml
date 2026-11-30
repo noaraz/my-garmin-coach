@@ -1,0 +1,14 @@
+name = "garmincoach"
+main = "worker.mjs"
+compatibility_date = "2026-06-01"
+
+[vars]
+RENDER_ORIGIN = "https://garmincoach.onrender.com"
+PRIMARY_TIMEOUT_MS = "2500"
+
+# Create the KV namespace once via:
+#   npx wrangler kv namespace create GARMINCOACH_KV
+# Then replace the placeholder id below with the output id.
+[[kv_namespaces]]
+binding = "GARMINCOACH_KV"
+id = "REPLACE_WITH_KV_NAMESPACE_ID"

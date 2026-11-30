@@ -1,0 +1,191 @@
+const DEFAULT_RENDER_ORIGIN = "https://garmincoach.onrender.com";
+const DEFAULT_PRIMARY_TIMEOUT_MS = 2500;
+const LONG_RUNNING_TIMEOUT_MS = 30000;
+const RENDER_PING_INTERVAL_MS = 300000;
+
+export function normalizeVersion(v) {
+  return String(v || "")
+    .trim()
+    .replace(/^v/i, "")
+    .trim();
+}
+
+export function isValidTunnelUrl(url) {
+  return /^https:\/\/(?!api\.)[a-z0-9-]+\.trycloudflare\.com$/i.test(
+    String(url || "").trim()
+  );
+}
+
+function isAuthorized(request, env) {
+  const secret = String(env?.MINIPC_SYNC_SECRET || "");
+  if (!secret) return false;
+  const auth = request.headers.get("Authorization") || "";
+  const expected = `Bearer ${secret}`;
+  if (auth.length !== expected.length) return false;
+  let diff = 0;
+  for (let i = 0; i < auth.length; i++) {
+    diff |= auth.charCodeAt(i) ^ expected.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+function jsonResponse(body, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+function buildForwardedHeaders(request, originalHost) {
+  const headers = new Headers(request.headers);
+  headers.delete("Host");
+  headers.delete("host");
+  if (originalHost) {
+    headers.set("X-Forwarded-Host", originalHost);
+  }
+  return headers;
+}
+
+function withServedBy(response, servedBy) {
+  const headers = new Headers(response.headers);
+  headers.set("X-Served-By", servedBy);
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
+async function maybePingRender(env, fetchImpl) {
+  try {
+    const kv = env?.GARMINCOACH_KV;
+    const now = Date.now();
+    const lastPing = Number((await kv?.get("LAST_RENDER_PING_MS")) || 0);
+    if (now - lastPing < RENDER_PING_INTERVAL_MS) {
+      return;
+    }
+    await kv?.put("LAST_RENDER_PING_MS", String(now));
+    const renderOrigin = (env?.RENDER_ORIGIN || DEFAULT_RENDER_ORIGIN).replace(
+      /\/+$/,
+      ""
+    );
+    await fetchImpl(`${renderOrigin}/api/v1/health`, { method: "GET" });
+  } catch {
+    // Ignore background hot-standby ping failures
+  }
+}
+
+export default {
+  async fetch(request, env, ctx, fetchImpl = globalThis.fetch) {
+    const url = new URL(request.url);
+    const kv = env?.GARMINCOACH_KV;
+
+    // Control endpoints
+    if (url.pathname === "/__minipc/register" && request.method === "PUT") {
+      if (!isAuthorized(request, env)) {
+        return jsonResponse({ detail: "Unauthorized" }, 401);
+      }
+      let payload;
+      try {
+        payload = await request.json();
+      } catch {
+        return jsonResponse({ detail: "Invalid JSON" }, 400);
+      }
+      const tunnelUrl = String(payload?.tunnel_url || "").trim();
+      if (!isValidTunnelUrl(tunnelUrl)) {
+        return jsonResponse({ detail: "Invalid tunnel_url" }, 400);
+      }
+      await kv.put("MINIPC_TUNNEL_URL", tunnelUrl);
+      return jsonResponse({ ok: true, tunnel_url: tunnelUrl });
+    }
+
+    if (url.pathname === "/__minipc/release" && request.method === "POST") {
+      if (!isAuthorized(request, env)) {
+        return jsonResponse({ detail: "Unauthorized" }, 401);
+      }
+      let payload;
+      try {
+        payload = await request.json();
+      } catch {
+        return jsonResponse({ detail: "Invalid JSON" }, 400);
+      }
+      const expectedVersion = normalizeVersion(payload?.version);
+      if (!expectedVersion) {
+        return jsonResponse({ detail: "Missing version" }, 400);
+      }
+      await kv.put("EXPECTED_VERSION", expectedVersion);
+      return jsonResponse({ ok: true, expected_version: expectedVersion });
+    }
+
+    if (url.pathname === "/__minipc/status" && request.method === "GET") {
+      const [tunnelUrl, expectedVersion] = await Promise.all([
+        kv?.get("MINIPC_TUNNEL_URL"),
+        kv?.get("EXPECTED_VERSION"),
+      ]);
+      return jsonResponse({
+        minipc_configured: Boolean(tunnelUrl),
+        expected_version: expectedVersion || null,
+      });
+    }
+
+    // Buffer non-GET/HEAD body once so failover can replay it cleanly
+    const hasBody = request.method !== "GET" && request.method !== "HEAD";
+    const bodyBuffer = hasBody ? await request.arrayBuffer() : undefined;
+    const forwardedHeaders = buildForwardedHeaders(request, url.host);
+
+    // Hot-standby background ping to Render
+    if (ctx?.waitUntil) {
+      ctx.waitUntil(maybePingRender(env, fetchImpl));
+    }
+
+    const [tunnelUrl, expectedVersion] = await Promise.all([
+      kv?.get("MINIPC_TUNNEL_URL"),
+      kv?.get("EXPECTED_VERSION"),
+    ]);
+
+    if (tunnelUrl && isValidTunnelUrl(tunnelUrl)) {
+      const isLongRoute =
+        url.pathname.startsWith("/api/v1/sync") ||
+        url.pathname.startsWith("/api/v1/calendar/activities/export");
+      const timeoutMs = isLongRoute
+        ? LONG_RUNNING_TIMEOUT_MS
+        : Number(env?.PRIMARY_TIMEOUT_MS || DEFAULT_PRIMARY_TIMEOUT_MS);
+
+      try {
+        const targetUrl = `${tunnelUrl.replace(/\/+$/, "")}${url.pathname}${url.search}`;
+        const primaryResp = await fetchImpl(targetUrl, {
+          method: request.method,
+          headers: forwardedHeaders,
+          body: bodyBuffer,
+          redirect: "manual",
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+
+        if (primaryResp.status < 500) {
+          const normalizedExpected = normalizeVersion(expectedVersion);
+          const actualVersion = normalizeVersion(
+            primaryResp.headers.get("X-App-Version")
+          );
+          if (!normalizedExpected || actualVersion === normalizedExpected) {
+            return withServedBy(primaryResp, "minipc");
+          }
+        }
+      } catch {
+        // Mini PC offline or timed out — fall through to Render
+      }
+    }
+
+    const renderOrigin = (env?.RENDER_ORIGIN || DEFAULT_RENDER_ORIGIN).replace(
+      /\/+$/,
+      ""
+    );
+    const fallbackUrl = `${renderOrigin}${url.pathname}${url.search}`;
+    const fallbackResp = await fetchImpl(fallbackUrl, {
+      method: request.method,
+      headers: forwardedHeaders,
+      body: bodyBuffer,
+      redirect: "manual",
+    });
+    return withServedBy(fallbackResp, "render-fallback");
+  },
+};

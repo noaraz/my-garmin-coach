@@ -72,6 +72,11 @@ The local Docker-volume DB (`backend_data:/data/garmincoach.db`) was stamped at 
 
 ## Render Deployment Notes
 
+- **Hybrid Mini PC + Cloudflare Worker Failover (added 2026-10-21)**:
+  - Production traffic enters via the Cloudflare Worker (`deploy/cloudflare-worker/worker.mjs`), which routes to the home Windows 11 Mini PC (`deploy/minipc/docker-compose.minipc.yml`) via Cloudflare Quick Tunnel (`*.trycloudflare.com`) for 0s cold start + residential IP for Garmin Connect, and automatically fails over to Render (`https://garmincoach.onrender.com`) on timeout/5xx/version mismatch while warming Render in the background every 5 minutes.
+  - **Render is the sole owner of DB migrations (`alembic upgrade head`)**: Both Mini PC and Render connect to the same Neon PostgreSQL DB, but `deploy/minipc/docker-compose.minipc.yml` overrides `command` to run `uvicorn` directly without `alembic upgrade head`. Never run `alembic upgrade head` on the Mini PC startup path.
+  - **Version-aware routing (`X-App-Version`)**: `Dockerfile.prod` writes `frontend/package.json` version to `/app/static/VERSION`. Both `/api/v1/health` and the `X-App-Version` response header strip any leading `v`. If the Mini PC's `X-App-Version` does not match KV `EXPECTED_VERSION`, the Cloudflare Worker serves from Render until `registrar.py` triggers Watchtower to pull the new `ghcr.io/noaraz/my-garmin-coach:latest` image.
+  - Full design spec: [`docs/superpowers/specs/2026-10-21-minipc-cloudflare-failover-design.md`](../../docs/superpowers/specs/2026-10-21-minipc-cloudflare-failover-design.md).
 - **Cold-start / hosting options**: Render free tier scales to zero after 15 min idle
   (~50s wake). Full comparison of $0 fixes (keep-alive warmer, Google Cloud Run, Oracle
   Always Free) with free-tier math, previews, and URL tradeoffs — and the standing

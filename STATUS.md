@@ -1,10 +1,21 @@
 # STATUS.md — GarminCoach Progress Tracker
 
-Last updated: 2026-05-28 — v1.8.5 release
+Last updated: 2026-10-21 — Mini PC + Cloudflare Worker Failover
 
 ## In Progress
 
 _(nothing)_
+
+---
+
+## Mini PC + Cloudflare Worker Failover ✅ (2026-10-21)
+
+| Task | Status |
+|------|--------|
+| Expose normalized app version in `/api/v1/health` and `X-App-Version` header (`Dockerfile.prod`, `config.py`, `app.py`) | ✅ |
+| Cloudflare Worker failover router (`deploy/cloudflare-worker/worker.mjs`) with version check, Host header rewrite, and hot-standby Render warming | ✅ |
+| Mini PC Docker stack (`deploy/minipc/docker-compose.minipc.yml`), stdlib `registrar.py`, and Windows `.wslconfig` / OpenSSH setup scripts | ✅ |
+| Dual-deploy release workflow (`.github/workflows/release.yml` → `ghcr.io` + Render DB migration + Worker version notification) | ✅ |
 
 ---
 

@@ -68,7 +68,7 @@ Release process in **RELEASING.md** — versioning, GitHub tags, Render deploy w
 | Garmin     | python-garminconnect 0.3.x (native DI OAuth) + garth 0.5.x (V1 fallback) |
 | Auth       | Google OAuth + python-jose (JWT) + Fernet (token encryption) |
 | Testing    | pytest + Vitest + React Testing Library      |
-| Infra      | Docker Compose (dev + prod) → Render (free)  |
+| Infra      | Docker Compose (dev + prod) → Mini PC primary (`deploy/minipc/`) + Render fallback via Cloudflare Worker (`deploy/cloudflare-worker/`) |
 | Proxy      | curl_cffi chrome120 TLS (Garmin OAuth); Fixie optional fallback |
 | Cache      | In-memory TTL cache (User, Profile, Zones)   |
 
