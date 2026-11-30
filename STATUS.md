@@ -1,10 +1,20 @@
 # STATUS.md — GarminCoach Progress Tracker
 
-Last updated: 2026-11-30 — v1.9.0 Release
+Last updated: 2026-11-30 — v1.9.1 Release
 
 ## In Progress
 
 _(nothing)_
+
+---
+
+## v1.9.1 Release ✅
+
+| Task | Status |
+|------|--------|
+| Bake `GOOGLE_CLIENT_ID` into production Docker bundle via GitHub Actions secret | ✅ |
+| Configure Watchtower Docker API version (`1.44`) for Docker Desktop Windows compatibility | ✅ |
+| Add custom User-Agent and connection timeout handling to Mini PC tunnel registrar | ✅ |
 
 ---
 
