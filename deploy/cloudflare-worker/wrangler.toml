@@ -3,7 +3,7 @@ main = "worker.mjs"
 compatibility_date = "2026-06-01"
 
 [vars]
-RENDER_ORIGIN = "https://garmincoach.onrender.com"
+RENDER_ORIGIN = "https://my-garmin-coach.onrender.com"
 PRIMARY_TIMEOUT_MS = "2500"
 
 # Create the KV namespace once via:

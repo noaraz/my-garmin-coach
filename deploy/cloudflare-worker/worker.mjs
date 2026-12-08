@@ -1,4 +1,4 @@
-const DEFAULT_RENDER_ORIGIN = "https://garmincoach.onrender.com";
+const DEFAULT_RENDER_ORIGIN = "https://my-garmin-coach.onrender.com";
 const DEFAULT_PRIMARY_TIMEOUT_MS = 2500;
 const LONG_RUNNING_TIMEOUT_MS = 30000;
 const RENDER_PING_INTERVAL_MS = 300000;

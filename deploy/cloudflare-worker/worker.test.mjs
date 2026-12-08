@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import test from "node:test";
 import worker, { isValidTunnelUrl, normalizeVersion } from "./worker.mjs";
 
@@ -86,7 +87,7 @@ test("Routes to Mini PC when online and version matches, and triggers background
   const env = {
     GARMINCOACH_KV: kv,
     MINIPC_SYNC_SECRET: "sec",
-    RENDER_ORIGIN: "https://garmincoach.onrender.com",
+    RENDER_ORIGIN: "https://my-garmin-coach.onrender.com",
   };
   const ctx = createCtx();
   const calls = [];
@@ -113,7 +114,7 @@ test("Routes to Mini PC when online and version matches, and triggers background
   assert.equal(resp.status, 200);
   assert.equal(resp.headers.get("X-Served-By"), "minipc");
   assert.equal(
-    calls.some((c) => c.url === "https://garmincoach.onrender.com/api/v1/health"),
+    calls.some((c) => c.url === "https://my-garmin-coach.onrender.com/api/v1/health"),
     true
   );
 });
@@ -223,4 +224,32 @@ test("Strips incoming Host header and sets X-Forwarded-Host on forwarded request
   assert.equal(forwardedHeaders.get("Host"), null);
   assert.equal(forwardedHeaders.get("X-Forwarded-Host"), "garmincoach.test.workers.dev");
   assert.equal(forwardedHeaders.get("Cookie"), "refresh_token=abc");
+});
+
+test("Default RENDER_ORIGIN in worker.mjs and wrangler.toml points to my-garmin-coach.onrender.com", async () => {
+  const kv = createMockKV({
+    LAST_RENDER_PING_MS: String(Date.now()),
+  });
+  const env = { GARMINCOACH_KV: kv, MINIPC_SYNC_SECRET: "sec" };
+  const ctx = createCtx();
+  let fetchedUrl = null;
+
+  const mockFetch = async (url) => {
+    fetchedUrl = String(url);
+    return new Response("render ok", { status: 200 });
+  };
+
+  const resp = await worker.fetch(
+    new Request("https://garmincoach.test.workers.dev/api/v1/health"),
+    env,
+    ctx,
+    mockFetch
+  );
+
+  assert.equal(resp.status, 200);
+  assert.equal(resp.headers.get("X-Served-By"), "render-fallback");
+  assert.equal(fetchedUrl, "https://my-garmin-coach.onrender.com/api/v1/health");
+
+  const wranglerToml = fs.readFileSync(new URL("./wrangler.toml", import.meta.url), "utf8");
+  assert.match(wranglerToml, /RENDER_ORIGIN\s*=\s*"https:\/\/my-garmin-coach\.onrender\.com"/);
 });
