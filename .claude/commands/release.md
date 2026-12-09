@@ -141,10 +141,11 @@ git log --oneline -5
 # 4. Check if any Alembic migration files were added in commits since last tag
 git diff $(git describe --tags --abbrev=0)..HEAD --name-only | grep alembic/versions || echo "No migrations in this release"
 
-# 5. Verify RENDER_DEPLOY_HOOK_URL, CLOUDFLARE_WORKER_URL, and MINIPC_SYNC_SECRET are set in GitHub Actions secrets
+# 5. Verify RENDER_DEPLOY_HOOK_URL, CLOUDFLARE_WORKER_URL, MINIPC_SYNC_SECRET, and CLOUDFLARE_API_TOKEN are set in GitHub Actions secrets
 gh secret list | grep RENDER_DEPLOY_HOOK_URL || echo "WARNING: RENDER_DEPLOY_HOOK_URL not found"
 gh secret list | grep CLOUDFLARE_WORKER_URL || echo "WARNING: CLOUDFLARE_WORKER_URL not found"
 gh secret list | grep MINIPC_SYNC_SECRET || echo "WARNING: MINIPC_SYNC_SECRET not found"
+gh secret list | grep CLOUDFLARE_API_TOKEN || echo "WARNING: CLOUDFLARE_API_TOKEN not found"
 ```
 
 Present verified results, then ask the user to confirm any items you could not auto-verify:
