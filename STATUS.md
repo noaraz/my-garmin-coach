@@ -416,6 +416,7 @@ Supersedes template-based reconciliation from 2026-03-31.
 | Rate Limiting on Auth Routes | Medium | `slowapi` on login/register — required before public access |
 | ESLint v9 → v10 upgrade | Low | 5 moderate `brace-expansion` CVEs (dev-only). Breaking change, may need lint config updates. After upgrade, restore `--audit-level=moderate` in `.github/workflows/ci.yml` |
 | Activity Feed / History | Low | Show completed Garmin activities beyond scheduled workouts |
+| Remote Mini PC SSH via Tailscale | Low | Install Tailscale (free Personal tier) on Mini PC + Mac so `ssh minipc` works from outside home Wi-Fi |
 
 ---
 
