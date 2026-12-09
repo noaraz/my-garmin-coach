@@ -1,15 +1,24 @@
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import re
+import socket
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime, timezone
+from typing import Any
 
 _TUNNEL_REGEX = re.compile(r"https://([a-z0-9-]+)\.trycloudflare\.com", re.IGNORECASE)
+_HA_CONN_REGEX = re.compile(
+    r"^cloudflared_tunnel_ha_connections\s+([0-9]+(?:\.[0-9]+)?)\s*$",
+    re.MULTILINE,
+)
 
 
 @dataclass(frozen=True)
@@ -20,6 +29,11 @@ class RegistrarConfig:
     metrics_url: str = "http://cloudflared:2000/metrics"
     app_health_url: str = "http://app:8000/api/v1/health"
     watchtower_update_url: str = "http://watchtower:8080/v1/update"
+    fast_interval_seconds: int = 15
+    healthy_interval_seconds: int = 600
+    failure_threshold: int = 3
+    restart_cooldown_seconds: int = 90
+    heartbeat_interval_seconds: int = 600
 
 
 def extract_tunnel_url(metrics_text: str) -> str | None:
@@ -29,6 +43,79 @@ def extract_tunnel_url(metrics_text: str) -> str | None:
         if subdomain != "api":
             return f"https://{subdomain}.trycloudflare.com"
     return None
+
+
+def extract_ha_connections(metrics_text: str) -> int | None:
+    """Return cloudflared_tunnel_ha_connections gauge value, or None if absent."""
+    match = _HA_CONN_REGEX.search(metrics_text or "")
+    if not match:
+        return None
+    return int(float(match.group(1)))
+
+
+def _utc_iso(ts: float) -> str:
+    return datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+class _UnixHTTPConnection(http.client.HTTPConnection):
+    def __init__(self, socket_path: str, timeout: int = 10) -> None:
+        super().__init__("localhost", timeout=timeout)
+        self._socket_path = socket_path
+
+    def connect(self) -> None:
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        sock.settimeout(self.timeout)
+        sock.connect(self._socket_path)
+        self.sock = sock
+
+
+def restart_cloudflared_container(socket_path: str = "/var/run/docker.sock") -> bool:
+    """Restart the cloudflared container via the Docker Engine Unix socket."""
+    if not os.path.exists(socket_path):
+        print("[registrar] docker socket not mounted; cannot restart cloudflared", flush=True)
+        return False
+
+    conn = _UnixHTTPConnection(socket_path, timeout=15)
+    try:
+        filters = urllib.parse.quote(
+            json.dumps({"label": ["com.docker.compose.service=cloudflared"]})
+        )
+        conn.request("GET", f"/containers/json?all=1&filters={filters}")
+        resp = conn.getresponse()
+        body = resp.read().decode("utf-8", errors="replace")
+        if resp.status != 200:
+            print(f"[registrar] docker list failed: HTTP {resp.status}", flush=True)
+            return False
+        containers = json.loads(body)
+        if not containers:
+            print("[registrar] cloudflared container not found", flush=True)
+            return False
+
+        container_id = containers[0]["Id"]
+        conn.request("POST", f"/containers/{container_id}/restart?t=5")
+        restart_resp = conn.getresponse()
+        restart_resp.read()
+        ok = 200 <= restart_resp.status < 300
+        if ok:
+            print(f"[registrar] restarted cloudflared ({container_id[:12]})", flush=True)
+        else:
+            print(
+                f"[registrar] cloudflared restart failed: HTTP {restart_resp.status}",
+                flush=True,
+            )
+        return ok
+    except OSError as exc:
+        print(f"[registrar] docker socket error: {exc}", flush=True)
+        return False
+    finally:
+        conn.close()
+
+
+def compute_next_interval(state: dict[str, Any], config: RegistrarConfig) -> int:
+    """Poll fast (15s) on startup/recovery, and slow down (10m) once healthy."""
+    if state.get("tunnel_healthy") and int(state.get("consecutive_tunnel_failures") or 0) == 0:
+        return config.healthy_interval_seconds
+    return config.fast_interval_seconds
 
 
 def normalize_version(version: str | None) -> str:
@@ -71,17 +158,24 @@ def _default_http_request(
 
 
 def sync_once(
-    state: dict[str, str | None],
+    state: dict[str, Any],
     config: RegistrarConfig,
     http_get: Callable[[str], str] = _default_http_get,
     http_request: Callable[[str, str, dict[str, str], bytes | None], int] = _default_http_request,
-) -> dict[str, str | None]:
-    """Perform one sync tick: register tunnel URL if changed and trigger Watchtower if stale."""
+    restart_cloudflared: Callable[[], bool] = restart_cloudflared_container,
+    now_fn: Callable[[], float] = time.time,
+) -> dict[str, Any]:
+    """Perform one sync tick: register tunnel, heal dead Quick Tunnel, trigger Watchtower, and send heartbeat."""
     next_state = dict(state)
     worker_base = config.worker_url.rstrip("/")
+    now = now_fn()
 
     metrics_text = http_get(config.metrics_url)
     tunnel_url = extract_tunnel_url(metrics_text)
+    ha_connections = extract_ha_connections(metrics_text)
+    tunnel_assigned = bool(tunnel_url)
+    tunnel_healthy = tunnel_assigned and (ha_connections is None or ha_connections > 0)
+
     if tunnel_url and tunnel_url != next_state.get("last_tunnel_url"):
         payload = json.dumps({"tunnel_url": tunnel_url}).encode("utf-8")
         status_code = http_request(
@@ -104,6 +198,7 @@ def sync_once(
     local_health_raw = http_get(config.app_health_url)
     local_health = json.loads(local_health_raw)
     local_version = local_health.get("version")
+    app_healthy = local_health.get("status") == "ok"
 
     if should_trigger_watchtower(local_version, expected_version):
         http_request(
@@ -112,6 +207,75 @@ def sync_once(
             {"Authorization": f"Bearer {config.watchtower_token}"},
             b"",
         )
+
+    if tunnel_healthy:
+        next_state["consecutive_tunnel_failures"] = 0
+        next_state["last_error"] = None
+        next_state["tunnel_healthy"] = True
+    else:
+        failures = int(next_state.get("consecutive_tunnel_failures") or 0) + 1
+        next_state["consecutive_tunnel_failures"] = failures
+        next_state["tunnel_healthy"] = False
+        next_state["last_error"] = (
+            "no tunnel URL assigned"
+            if not tunnel_assigned
+            else "cloudflared_tunnel_ha_connections is 0"
+        )
+        last_restart_ts = float(next_state.get("last_restart_ts") or 0.0)
+        cooldown_elapsed = (
+            last_restart_ts == 0.0 or (now - last_restart_ts) >= config.restart_cooldown_seconds
+        )
+        if app_healthy and failures >= config.failure_threshold and cooldown_elapsed:
+            if restart_cloudflared():
+                next_state["last_restart_ts"] = now
+                next_state["last_restart_at"] = _utc_iso(now)
+                next_state["restart_count"] = int(next_state.get("restart_count") or 0) + 1
+                next_state["consecutive_tunnel_failures"] = 0
+                next_state["last_tunnel_url"] = None
+
+    hb_sig = (
+        app_healthy,
+        tunnel_assigned,
+        bool(next_state.get("tunnel_healthy")),
+        local_version,
+        int(next_state.get("restart_count") or 0),
+    )
+    last_hb_ts = float(next_state.get("_last_hb_ts") or 0.0)
+    should_send_hb = (
+        hb_sig != next_state.get("_last_hb_sig")
+        or (now - last_hb_ts) >= config.heartbeat_interval_seconds
+    )
+    if should_send_hb:
+        hb_payload = json.dumps(
+            {
+                "last_seen_at": _utc_iso(now),
+                "local_version": local_version,
+                "app_healthy": app_healthy,
+                "tunnel_assigned": tunnel_assigned,
+                "tunnel_healthy": bool(next_state.get("tunnel_healthy")),
+                "consecutive_tunnel_failures": int(
+                    next_state.get("consecutive_tunnel_failures") or 0
+                ),
+                "restart_count": int(next_state.get("restart_count") or 0),
+                "last_restart_at": next_state.get("last_restart_at"),
+                "last_error": next_state.get("last_error"),
+            }
+        ).encode("utf-8")
+        try:
+            hb_status = http_request(
+                "POST",
+                f"{worker_base}/__minipc/heartbeat",
+                {
+                    "Authorization": f"Bearer {config.sync_secret}",
+                    "Content-Type": "application/json",
+                },
+                hb_payload,
+            )
+            if 200 <= hb_status < 300:
+                next_state["_last_hb_sig"] = hb_sig
+                next_state["_last_hb_ts"] = now
+        except (urllib.error.URLError, OSError):
+            pass
 
     return next_state
 
@@ -130,9 +294,11 @@ def main() -> None:
         watchtower_update_url=os.environ.get(
             "WATCHTOWER_UPDATE_URL", "http://watchtower:8080/v1/update"
         ),
+        fast_interval_seconds=int(os.environ.get("SYNC_INTERVAL_SECONDS", "15")),
+        healthy_interval_seconds=int(os.environ.get("HEALTHY_INTERVAL_SECONDS", "600")),
+        heartbeat_interval_seconds=int(os.environ.get("HEARTBEAT_INTERVAL_SECONDS", "600")),
     )
-    interval_seconds = int(os.environ.get("SYNC_INTERVAL_SECONDS", "15"))
-    state: dict[str, str | None] = {"last_tunnel_url": None}
+    state: dict[str, Any] = {"last_tunnel_url": None}
     last_error: str | None = None
 
     while True:
@@ -146,7 +312,8 @@ def main() -> None:
             if err_msg != last_error:
                 print(f"[registrar] sync tick error: {err_msg}", flush=True)
                 last_error = err_msg
-        time.sleep(interval_seconds)
+            state["tunnel_healthy"] = False
+        time.sleep(compute_next_interval(state, config))
 
 
 if __name__ == "__main__":
