@@ -2,6 +2,56 @@ const DEFAULT_RENDER_ORIGIN = "https://my-garmin-coach.onrender.com";
 const DEFAULT_PRIMARY_TIMEOUT_MS = 2500;
 const LONG_RUNNING_TIMEOUT_MS = 30000;
 const RENDER_PING_INTERVAL_MS = 300000;
+const HEARTBEAT_STALE_MS = 25 * 60 * 1000;
+
+function redactTunnelHosts(value) {
+  if (typeof value !== "string") return value ?? null;
+  return value.replace(
+    /https?:\/\/[a-z0-9-]+\.trycloudflare\.com/gi,
+    "<tunnel-url>"
+  );
+}
+
+function sanitizeHeartbeat(payload) {
+  const lastSeenAt =
+    typeof payload?.last_seen_at === "string" && payload.last_seen_at.trim()
+      ? payload.last_seen_at.trim()
+      : new Date().toISOString();
+  return {
+    last_seen_at: lastSeenAt,
+    local_version:
+      typeof payload?.local_version === "string" ? payload.local_version : null,
+    app_healthy: Boolean(payload?.app_healthy),
+    tunnel_assigned: Boolean(payload?.tunnel_assigned),
+    tunnel_healthy: Boolean(payload?.tunnel_healthy),
+    consecutive_tunnel_failures: Number(
+      payload?.consecutive_tunnel_failures || 0
+    ),
+    restart_count: Number(payload?.restart_count || 0),
+    last_restart_at:
+      typeof payload?.last_restart_at === "string"
+        ? payload.last_restart_at
+        : null,
+    last_error: redactTunnelHosts(payload?.last_error ?? null),
+  };
+}
+
+function formatStatusHeartbeat(raw) {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    const clean = sanitizeHeartbeat(parsed);
+    const seenMs = Date.parse(clean.last_seen_at);
+    const online =
+      Number.isFinite(seenMs) && Date.now() - seenMs <= HEARTBEAT_STALE_MS;
+    return {
+      online,
+      ...clean,
+    };
+  } catch {
+    return null;
+  }
+}
 
 export function normalizeVersion(v) {
   return String(v || "")
@@ -117,14 +167,31 @@ export default {
       return jsonResponse({ ok: true, expected_version: expectedVersion });
     }
 
+    if (url.pathname === "/__minipc/heartbeat" && request.method === "POST") {
+      if (!isAuthorized(request, env)) {
+        return jsonResponse({ detail: "Unauthorized" }, 401);
+      }
+      let payload;
+      try {
+        payload = await request.json();
+      } catch {
+        return jsonResponse({ detail: "Invalid JSON" }, 400);
+      }
+      const heartbeat = sanitizeHeartbeat(payload);
+      await kv.put("MINIPC_HEARTBEAT", JSON.stringify(heartbeat));
+      return jsonResponse({ ok: true });
+    }
+
     if (url.pathname === "/__minipc/status" && request.method === "GET") {
-      const [tunnelUrl, expectedVersion] = await Promise.all([
+      const [tunnelUrl, expectedVersion, heartbeatRaw] = await Promise.all([
         kv?.get("MINIPC_TUNNEL_URL"),
         kv?.get("EXPECTED_VERSION"),
+        kv?.get("MINIPC_HEARTBEAT"),
       ]);
       return jsonResponse({
         minipc_configured: Boolean(tunnelUrl),
         expected_version: expectedVersion || null,
+        heartbeat: formatStatusHeartbeat(heartbeatRaw),
       });
     }
 

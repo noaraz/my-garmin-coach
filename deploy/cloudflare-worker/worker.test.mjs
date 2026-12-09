@@ -226,6 +226,109 @@ test("Strips incoming Host header and sets X-Forwarded-Host on forwarded request
   assert.equal(forwardedHeaders.get("Cookie"), "refresh_token=abc");
 });
 
+test("POST /__minipc/heartbeat requires bearer secret, stores sanitized heartbeat, and surfaces it on GET /__minipc/status", async () => {
+  const kv = createMockKV({
+    MINIPC_TUNNEL_URL: "https://happy-fox.trycloudflare.com",
+    EXPECTED_VERSION: "1.9.1",
+  });
+  const env = { GARMINCOACH_KV: kv, MINIPC_SYNC_SECRET: "topsecret" };
+  const ctx = createCtx();
+
+  const initialStatus = await worker.fetch(
+    new Request("https://garmincoach.test.workers.dev/__minipc/status"),
+    env,
+    ctx
+  );
+  assert.equal(initialStatus.status, 200);
+  const initialJson = await initialStatus.json();
+  assert.equal(initialJson.minipc_configured, true);
+  assert.equal(initialJson.expected_version, "1.9.1");
+  assert.equal(initialJson.heartbeat, null);
+
+  const unauth = await worker.fetch(
+    new Request("https://garmincoach.test.workers.dev/__minipc/heartbeat", {
+      method: "POST",
+      body: JSON.stringify({ app_healthy: true }),
+    }),
+    env,
+    ctx
+  );
+  assert.equal(unauth.status, 401);
+
+  const nowIso = new Date().toISOString();
+  const ok = await worker.fetch(
+    new Request("https://garmincoach.test.workers.dev/__minipc/heartbeat", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer topsecret",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        last_seen_at: nowIso,
+        local_version: "1.9.1",
+        app_healthy: true,
+        tunnel_assigned: true,
+        tunnel_healthy: true,
+        consecutive_tunnel_failures: 0,
+        restart_count: 1,
+        last_restart_at: nowIso,
+        last_error: "https://happy-fox.trycloudflare.com failed",
+      }),
+    }),
+    env,
+    ctx
+  );
+  assert.equal(ok.status, 200);
+
+  const statusResp = await worker.fetch(
+    new Request("https://garmincoach.test.workers.dev/__minipc/status"),
+    env,
+    ctx
+  );
+  assert.equal(statusResp.status, 200);
+  const statusJson = await statusResp.json();
+  assert.equal(statusJson.heartbeat.online, true);
+  assert.equal(statusJson.heartbeat.local_version, "1.9.1");
+  assert.equal(statusJson.heartbeat.app_healthy, true);
+  assert.equal(statusJson.heartbeat.tunnel_assigned, true);
+  assert.equal(statusJson.heartbeat.tunnel_healthy, true);
+  assert.equal(statusJson.heartbeat.consecutive_tunnel_failures, 0);
+  assert.equal(statusJson.heartbeat.restart_count, 1);
+  assert.equal(statusJson.heartbeat.last_restart_at, nowIso);
+  assert.equal(statusJson.heartbeat.last_error.includes("trycloudflare.com"), false);
+});
+
+test("GET /__minipc/status marks heartbeat offline when last_seen_at is older than 25 minutes", async () => {
+  const staleIso = new Date(Date.now() - 26 * 60 * 1000).toISOString();
+  const kv = createMockKV({
+    MINIPC_TUNNEL_URL: "https://happy-fox.trycloudflare.com",
+    EXPECTED_VERSION: "1.9.1",
+    MINIPC_HEARTBEAT: JSON.stringify({
+      last_seen_at: staleIso,
+      local_version: "1.9.1",
+      app_healthy: true,
+      tunnel_assigned: true,
+      tunnel_healthy: true,
+      consecutive_tunnel_failures: 0,
+      restart_count: 0,
+      last_restart_at: null,
+      last_error: null,
+    }),
+  });
+  const env = { GARMINCOACH_KV: kv, MINIPC_SYNC_SECRET: "topsecret" };
+  const ctx = createCtx();
+
+  const resp = await worker.fetch(
+    new Request("https://garmincoach.test.workers.dev/__minipc/status"),
+    env,
+    ctx
+  );
+  assert.equal(resp.status, 200);
+  const body = await resp.json();
+  assert.equal(body.heartbeat.online, false);
+  assert.equal(body.heartbeat.last_seen_at, staleIso);
+});
+
 test("Default RENDER_ORIGIN in worker.mjs and wrangler.toml points to my-garmin-coach.onrender.com", async () => {
   const kv = createMockKV({
     LAST_RENDER_PING_MS: String(Date.now()),

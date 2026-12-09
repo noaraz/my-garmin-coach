@@ -27,6 +27,7 @@ services:
     image: python:3.11-slim
     volumes:
       - ./registrar.py:/app/registrar.py:ro
+      - /var/run/docker.sock:/var/run/docker.sock
     environment:
       - WORKER_URL=${WORKER_URL}
       - MINIPC_SYNC_SECRET=${MINIPC_SYNC_SECRET}
