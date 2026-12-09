@@ -192,6 +192,8 @@ Project slash commands in `.claude/commands/`:
 
 ## Workflow Patterns
 
+- **Deploy only via `/release`:** Never run ad-hoc production deploys (`npx wrangler deploy`, manual Render deploys, etc.) during feature or bugfix PRs — all production deployments happen exclusively through the `/release` workflow (`.github/workflows/release.yml`).
+
 - **Subagents for parallel features**: launch `backend-dev` agents in parallel for independent features (different file sets). They don't conflict if files don't overlap.
 - **Reviewer agent**: delegates test-running to background subagent. Returns pass/fail + coverage.
 - **`/code-review uncommitted changes`**: runs 5-agent review (CLAUDE.md, bugs, git history, PR history, comments) with confidence scoring. Issues scored ≥ 80 are actionable.
