@@ -1,4 +1,7 @@
-"""Pure step-spec parser for the Plan Coach feature.
+"""Pure step-spec parsers for the Plan Coach feature.
+
+``parse_steps_spec`` handles running rows; ``parse_strength_spec`` handles
+``sport_type=strength`` rows (see "Strength notation" below).
 
 Parses the step notation used in CSV imports and Gemini chat output:
 
@@ -18,6 +21,8 @@ Raises StepParseError on any invalid input.
 from __future__ import annotations
 
 import re
+
+from src.garmin import exercise_catalog
 
 # ---------------------------------------------------------------------------
 # Public exception
@@ -190,3 +195,124 @@ def _split_top_level(spec: str) -> list[str]:
     tokens.append("".join(current).strip())
     # Filter empty tokens that arise from mixed comma/plus separators
     return [t for t in tokens if t]
+
+
+# ---------------------------------------------------------------------------
+# Strength notation  (sport_type=strength)
+#
+#   Warmup 10m, 2x(Bench dips x10 [TRICEPS_EXTENSION/BENCH_DIP] + Rest), Plank 45s
+#
+#   Warmup|Cooldown [<n>m|<n>s]   → warmup/cooldown, time or lap button
+#   Rest [<n>m|<n>s]              → rest, time or lap button
+#   <label> x<N>                  → interval, reps = N
+#   <label> x<N>/side             → interval, reps = 2N (Garmin counts total reps)
+#   <label> <n>m|<n>s             → interval, time
+#   <label>                       → interval, lap button
+#   ... [CATEGORY/EXERCISE_NAME]  → Garmin exercise-catalog key (validated)
+#
+# The label (minus the catalog key) becomes the step ``notes``, shown on the watch.
+# ---------------------------------------------------------------------------
+
+_KEY_RE = re.compile(r"\[\s*(?P<cat>[A-Za-z0-9_]+)\s*/\s*(?P<name>[A-Za-z0-9_]+)\s*\]")
+_DURATION_RE = r"(?P<value>[0-9]+(?:\.[0-9]+)?)(?P<unit>[ms])"
+_STRUCTURAL_RE = re.compile(
+    rf"(?P<kind>warm[\s-]?up|cool[\s-]?down|rest)(?:\s+{_DURATION_RE})?",
+    re.IGNORECASE,
+)
+_REPS_SUFFIX_RE = re.compile(r"\s*\bx(?P<reps>[0-9]+)(?P<side>\s*/\s*side)?$", re.IGNORECASE)
+_TIME_SUFFIX_RE = re.compile(rf"\s+{_DURATION_RE}$")
+_STRUCTURAL_TYPES = {"warmup": "warmup", "cooldown": "cooldown", "rest": "rest"}
+
+
+def _seconds(value: str, unit: str) -> float:
+    return float(value) * 60 if unit == "m" else float(value)
+
+
+def _parse_strength_step(token: str) -> dict:
+    """Parse one strength token (no repeat groups) into a builder step dict."""
+    token = token.strip()
+    if any(ch in token for ch in "()[]") and not _KEY_RE.search(token):
+        raise StepParseError(f"Invalid strength step '{token}'.")
+
+    step: dict = {"target_type": "open"}
+
+    key = _KEY_RE.search(token)
+    if key:
+        category, name = key.group("cat").upper(), key.group("name").upper()
+        if not exercise_catalog.is_valid(category, name):
+            hints = exercise_catalog.suggest(f"{category}/{name}")
+            hint = f" Did you mean: {', '.join(hints)}?" if hints else ""
+            raise StepParseError(f"Unknown Garmin exercise '{category}/{name}'.{hint}")
+        step["exercise_category"] = category
+        step["exercise_name"] = name
+        label = (token[: key.start()] + " " + token[key.end():]).strip()
+        label = re.sub(r"\s+", " ", label)
+        if not label or label.lower().startswith("x"):
+            label = f"{exercise_catalog.display_name(category, name)} {label}".strip()
+    else:
+        label = token
+    if any(ch in label for ch in "()[]+"):
+        raise StepParseError(f"Invalid strength step '{token}'.")
+    if not label:
+        raise StepParseError("Empty strength step.")
+
+    structural = _STRUCTURAL_RE.fullmatch(label)
+    if structural:
+        kind = re.sub(r"[\s-]", "", structural.group("kind").lower())
+        step["type"] = _STRUCTURAL_TYPES[kind]
+        if structural.group("value"):
+            step["duration_type"] = "time"
+            step["duration_sec"] = _seconds(structural.group("value"), structural.group("unit"))
+        else:
+            step["duration_type"] = "lap_button"
+        step["notes"] = label
+        return step
+
+    step["type"] = "interval"
+    step["notes"] = label
+    reps = _REPS_SUFFIX_RE.search(label)
+    timed = _TIME_SUFFIX_RE.search(label)
+    if reps:
+        count = int(reps.group("reps"))
+        if count < 1:
+            raise StepParseError(f"Reps must be ≥ 1 in '{token}'.")
+        step["duration_type"] = "reps"
+        step["reps"] = count * 2 if reps.group("side") else count
+    elif timed:
+        step["duration_type"] = "time"
+        step["duration_sec"] = _seconds(timed.group("value"), timed.group("unit"))
+    else:
+        step["duration_type"] = "lap_button"
+    return step
+
+
+def parse_strength_spec(spec: str) -> list[dict]:
+    """Parse a strength steps spec into builder-compatible step dicts.
+
+    Raises:
+        StepParseError: on empty spec, malformed tokens, or unknown catalog keys.
+    """
+    if not spec or not spec.strip():
+        raise StepParseError("Step spec must not be empty.")
+
+    steps: list[dict] = []
+    for token in _split_top_level(spec):
+        rm = _REPEAT_RE.fullmatch(token)
+        if rm:
+            count = int(rm.group("count"))
+            if count < 1:
+                raise StepParseError(f"Repeat count must be ≥ 1, got: {count}")
+            inner = [t.strip() for t in rm.group("inner").split("+") if t.strip()]
+            if not inner:
+                raise StepParseError(f"Empty repeat group: {count}x()")
+            steps.append({
+                "type": "repeat",
+                "repeat_count": count,
+                "steps": [_parse_strength_step(t) for t in inner],
+            })
+            continue
+        steps.append(_parse_strength_step(token))
+
+    if not steps:
+        raise StepParseError(f"No valid steps found in spec: '{spec}'")
+    return steps
