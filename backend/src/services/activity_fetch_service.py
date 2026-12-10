@@ -59,10 +59,11 @@ class ActivityFetchService:
     ) -> GarminActivity | None:
         """Parse a raw Garmin activity dict into a GarminActivity model.
 
-        Returns None if the activity is not a running type.
+        Returns None if the activity's sport has no plannable workout type
+        (see ``_SPORT_FAMILIES``: running variants and strength training).
         """
         type_key = raw.get("activityType", {}).get("typeKey", "")
-        if type_key not in _RUNNING_TYPES:
+        if type_key not in _SPORT_FAMILIES:
             return None
 
         avg_speed = raw.get("averageSpeed", 0.0) or 0.0
@@ -86,8 +87,9 @@ class ActivityFetchService:
             name=raw.get("activityName", "Activity"),
             start_time=activity_start,
             date=activity_date,
-            duration_sec=float(raw.get("duration", 0)),
-            distance_m=float(raw.get("distance", 0)),
+            duration_sec=float(raw.get("duration") or 0),
+            # Strength sessions report no distance (None or absent).
+            distance_m=float(raw.get("distance") or 0),
             avg_hr=raw.get("averageHR"),
             max_hr=raw.get("maxHR"),
             avg_pace_sec_per_km=avg_pace,
