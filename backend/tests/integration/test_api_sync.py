@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from collections.abc import AsyncGenerator
 from datetime import date, datetime, timedelta, timezone
 from unittest.mock import AsyncMock, MagicMock
@@ -1120,3 +1121,43 @@ class TestSyncTokenPersistence:
         assert profile.garmin_oauth_token_encrypted is not None
         stored = decrypt_token(1, secret, profile.garmin_oauth_token_encrypted)
         assert stored == refreshed_token
+
+
+class TestSyncSportType:
+    async def test_sync_strength_template_passes_sport_type_and_exercise_steps(
+        self,
+        client: AsyncClient,
+        session: AsyncSession,
+        mock_sync_service: MagicMock,
+    ) -> None:
+        """A strength template syncs with sport_type='strength' and exercise step fields."""
+        # Arrange
+        steps = [{
+            "type": "interval", "duration_type": "reps", "reps": 10, "target_type": "open",
+            "notes": "Bench dips x10", "exercise_category": "TRICEPS_EXTENSION",
+            "exercise_name": "BENCH_DIP",
+        }]
+        tmpl = WorkoutTemplate(
+            user_id=1, name="Strength A", sport_type="strength", steps=json.dumps(steps)
+        )
+        session.add(tmpl)
+        await session.commit()
+        sw = await _make_scheduled_workout(session, sync_status="pending")
+        sw.workout_template_id = tmpl.id
+        session.add(sw)
+        await session.commit()
+        mock_sync_service.sync_workout.return_value = ("g-strength", "s-strength")
+
+        # Act
+        response = await client.post(f"/api/v1/sync/{sw.id}")
+
+        # Assert
+        assert response.status_code == 200
+        kwargs = mock_sync_service.sync_workout.call_args.kwargs
+        assert kwargs["sport_type"] == "strength"
+        step = kwargs["resolved_steps"][0]
+        assert step["end_condition"] == "reps"
+        assert step["end_condition_value"] == 10
+        assert step["description"] == "Bench dips x10"
+        assert step["exercise_category"] == "TRICEPS_EXTENSION"
+        assert step["exercise_name"] == "BENCH_DIP"
