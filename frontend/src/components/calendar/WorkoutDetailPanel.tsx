@@ -2,7 +2,7 @@ import { useEffect, useState, useCallback, useRef } from 'react'
 import type { ScheduledWorkoutWithActivity, GarminActivity, WorkoutTemplate, SyncStatus } from '../../api/types'
 import { computeDurationFromSteps, computeDistanceFromSteps, formatClock, formatKm } from '../../utils/workoutStats'
 import { formatDateHeader, formatPace } from '../../utils/formatting'
-import { computeCompliance, type ComplianceLevel } from '../../utils/compliance'
+import { computeCompliance, plannedMetricsFor, type ComplianceLevel } from '../../utils/compliance'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { refreshActivity } from '../../api/client'
 
@@ -499,7 +499,7 @@ function WorkoutDetailCompleted({
   const durationSec = template?.estimated_duration_sec ?? computeDurationFromSteps(template?.steps)
   const distanceM = template?.estimated_distance_m ?? computeDistanceFromSteps(template?.steps)
 
-  const planned = { duration_sec: durationSec, distance_m: distanceM }
+  const planned = plannedMetricsFor(template?.sport_type, durationSec, distanceM)
   const actual = workout.activity
     ? { duration_sec: workout.activity.duration_sec, distance_m: workout.activity.distance_m }
     : null
@@ -702,7 +702,7 @@ function WorkoutDetailCompleted({
                     color: 'var(--text-secondary)',
                   }}
                 >
-                  {formatKm(workout.activity.distance_m)}
+                  {workout.activity.distance_m > 0 && formatKm(workout.activity.distance_m)}
                 </div>
               </div>
             </div>
@@ -1019,7 +1019,7 @@ function WorkoutDetailUnplanned({
               color: 'var(--text-primary)',
             }}
           >
-            {formatKm(activity.distance_m)}
+            {activity.distance_m > 0 ? formatKm(activity.distance_m) : '—'}
           </span>
         </div>
 
