@@ -199,3 +199,29 @@ Re-importing a shorter/revised plan deletes all past workouts absent from the ne
 - [x] `ValidateRow` type: optional `template_status?: 'new' | 'existing'`
 - [x] `ValidationTable`: Library column + NEW badge / in library cell
 - [x] 3 RTL tests in `describe('ValidationTable', ...)`
+
+---
+
+## Phase 8 — Strength Workouts + Multi-Workout Days
+
+Coach-provided strength sessions import via the same CSV pipeline and sync to Garmin as
+**Strength** workouts with Garmin exercise-catalog keys. Plan import supports any number of
+workouts per day regardless of sport.
+
+### Backend
+- [ ] `garmin/exercise_catalog.py` + vendored `garmin/data/exercises.json` (Garmin public catalog)
+- [ ] `plan_step_parser.parse_strength_spec()` — strength notation (see CLAUDE.md)
+- [ ] `validate_plan` / `commit_plan` dispatch on `sport_type == "strength"`
+- [ ] Entry identity `(date, name)`; duplicate `(date, name)` rejected at validation
+- [ ] Per-date multiset diff shared by `_compute_diff` + `commit_plan`
+- [ ] `_get_completed_keys` → `set[(date, name)]`
+- [ ] `CalendarService.reschedule` moves only the `(old_date, template.name)` plan entry
+- [ ] Sport-aware `match_activities`
+- [ ] Formatter: sport type, reps end condition, step `description` / `category` / `exerciseName`
+
+### Frontend
+- [ ] Strength step display in `WorkoutDetailPanel`; `--sport-strength` stripe token
+- [ ] Diff list keys `date+name`
+
+### Tests
+- [ ] Parser, catalog, formatter unit tests; import + sync integration tests

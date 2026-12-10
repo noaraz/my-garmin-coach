@@ -22,6 +22,30 @@ Parser: `backend/src/services/plan_step_parser.py` — pure function, raises `St
 
 ---
 
+## Strength Notation (`sport_type=strength`, added 2026-12-10)
+
+Rows with `sport_type=strength` use `parse_strength_spec()` instead of the zone grammar.
+Steps separated by `,`; repeat groups `Nx(a + b + …)` as for running.
+
+| Token | Step |
+|---|---|
+| `Warmup 10m` / `Cooldown 5m` | warmup / cooldown, time |
+| `Rest` / `Rest 90s` | rest, lap button / time |
+| `<label> x10` | interval, reps end condition = 10 |
+| `<label> x8/side` | reps = 16 (Garmin counts total reps); "8/side" kept in the label |
+| `<label> 45s` / `<label> 2m` | interval, time |
+| `<label>` | interval, lap button (e.g. "to failure") |
+| `... [CATEGORY/EXERCISE_NAME]` | Garmin exercise-catalog key, validated against `garmin/data/exercises.json`; typos get 3 suggestions |
+
+`<label>` → step `notes` → Garmin step `description` (shown on the watch). Labels can't contain `, + ( ) [ ]`.
+
+## Multiple Workouts Per Day (added 2026-12-10)
+
+Plan entries are identified by `(date, name)` — any number per day, any sport. Duplicate
+`(date, name)` rows are rejected at validation. Diff + commit match per date as a multiset:
+exact `(name, steps_spec)` → unchanged; same name, different steps → changed; leftovers →
+added / removed (or past_locked). Never re-introduce a `{date: workout}` dict in import code.
+
 ## API Reference
 
 | Method | Path | Description |
