@@ -11,7 +11,7 @@
 - **Fixie proxy**: NOT needed for activity fetches (only for OAuth login)
 
 ## Data Model
-- `GarminActivity` table: stores fetched running activities with dedup key `garmin_activity_id`
+- `GarminActivity` table: stores fetched running + strength_training activities (strength: `distance_m=0`, `avg_pace_sec_per_km=None`) with dedup key `garmin_activity_id`
 - `ScheduledWorkout.matched_activity_id` FK: links to paired activity
 - `date` field derived from Garmin's `startTimeLocal` (user's local timezone)
 

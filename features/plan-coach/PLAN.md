@@ -217,6 +217,7 @@ workouts per day regardless of sport.
 - [x] `_get_completed_keys` → `set[(date, name)]`
 - [x] `CalendarService.reschedule` moves only the `(old_date, template.name)` plan entry
 - [x] Sport-aware `match_activities`
+- [x] Fetch `strength_training` activities so strength workouts auto-complete
 - [x] Formatter: sport type, reps end condition, step `description` / `category` / `exerciseName`
 
 ### Frontend

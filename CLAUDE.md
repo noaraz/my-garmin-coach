@@ -748,7 +748,8 @@ Garmin's own calendar shows BOTH the scheduled planned workout AND the completed
 - **Exercise catalog**: `backend/src/garmin/exercise_catalog.json` (vendored; refresh via `backend/scripts/update_exercise_catalog.py`). It is NOT under a `data/` dir because `.gitignore` ignores every `data/`. Garmin silently drops invalid `category`/`exerciseName` pairs — always validate with `exercise_catalog.is_valid()`. Garmin's own keys contain typos (`ROW/BENT_OVER_ROW_WITH_DUMBELL`).
 - **Step notes → Garmin**: builder `notes` → formatter `description` for all sports (shown on the watch).
 - **Plan entries are `(date, name)`** — any number per day, any sport. Import diff/commit use the pure `_match_entries()` per-date multiset match; never key import logic by date alone. Reschedule moves only the `(old_date, template.name)` plan entry.
-- **Activity matching is sport-aware**: `sport_family(activity_type)` must equal the template's `sport_type`. Only running activities are fetched today, so strength workouts are never auto-completed.
+- **Activity matching is sport-aware**: `sport_family(activity_type)` must equal the template's `sport_type`. Fetched activity types = `_SPORT_FAMILIES` keys (running variants + `strength_training`), so a Garmin strength session auto-completes the same-day strength workout. Strength activities have `distance_m=0` and no pace — UI hides "0.0 km", and `plannedMetricsFor()` (`utils/compliance.ts`) drops planned metrics for strength so a match reads COMPLETED, not off target.
+- **Zone recalculation stores formatter-ready `resolved_steps`** via `calendar_service.resolve_builder_steps()` — the same translation `schedule()` uses. Never store `workout_resolver` `ResolvedStep` dumps there; the formatter can't read them.
 - **Strength notation**: see `features/plan-coach/CLAUDE.md`. A label ending in `<n>s`/`<n>m` becomes a timed step — write "then 8s hold", not "then hold 8s", for a lap-button step.
 
 ## Garmin SSO & API

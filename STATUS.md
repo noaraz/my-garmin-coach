@@ -17,6 +17,8 @@ Last updated: 2026-12-10 — Strength workouts (in progress)
 | Reschedule moves only the matching plan entry `(date, name)` | ✅ |
 | Sport-aware activity matching | ✅ |
 | Frontend: strength step display + `--sport-strength` stripe | ✅ |
+| Fetch `strength_training` activities → auto-complete same-day strength workouts; strength compliance = COMPLETED, no "0.0 km" | ✅ |
+| Fix: zone recalculation wrote unusable `resolved_steps` (resolver format) → now formatter-ready | ✅ |
 | Verify on a real watch (sport = Strength, exercise names, reps) — needs a real Garmin account | ⬜ |
 | 733 backend tests passing; 343 frontend tests passing | ✅ |
 
