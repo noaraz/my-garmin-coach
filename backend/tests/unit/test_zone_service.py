@@ -447,6 +447,14 @@ class TestCascadeReResolve:
             await service._cascade_re_resolve(session, profile_id=1, user_id=1)
 
         assert sw.sync_status == "modified"
+        # Stored steps must be formatter-ready (step_type/end_condition), not resolver output
+        from src.garmin.formatter import format_workout
+
+        resolved = json.loads(sw.resolved_steps or "[]")
+        assert resolved[0]["step_type"] == "active"
+        assert resolved[0]["end_condition"] == "time"
+        assert resolved[0]["end_condition_value"] == 600
+        format_workout("T", resolved)  # must not raise
 
     async def test_cascade_marks_modified_for_builder_format_steps(self) -> None:
         """Builder-format steps fail resolver validation but workout is still marked modified."""
@@ -488,11 +496,14 @@ class TestCascadeReResolve:
 
             await service._cascade_re_resolve(session, profile_id=1, user_id=1)
 
-        # Builder steps can't be resolved by the old resolver, but the workout
-        # must still be marked modified so the next sync re-translates it.
         assert sw.sync_status == "modified"
-        # resolved_steps stays None — sync fallback will handle it
-        assert sw.resolved_steps is None
+        # Builder steps are translated with the fresh zone maps (no zones → open target)
+        from src.garmin.formatter import format_workout
+
+        resolved = json.loads(sw.resolved_steps or "[]")
+        assert resolved[0]["step_type"] == "active"
+        assert resolved[0]["end_condition_value"] == 300
+        format_workout("Builder", resolved)  # must not raise
 
 
 # ---------------------------------------------------------------------------
