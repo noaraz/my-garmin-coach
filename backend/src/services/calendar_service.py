@@ -58,7 +58,10 @@ def _builder_steps_to_formatter(
         duration_type = step.get("duration_type")
         has_distance = step.get("distance_m") or step.get("duration_distance_m") or step.get("duration_m")
 
-        if duration_type == "distance" or (duration_type is None and has_distance):
+        if duration_type == "reps" and step.get("reps"):
+            end_condition = "reps"
+            end_condition_value = step.get("reps")
+        elif duration_type == "distance" or (duration_type is None and has_distance):
             end_condition = "distance"
             end_condition_value = (
                 step.get("distance_m")
@@ -94,14 +97,21 @@ def _builder_steps_to_formatter(
         else:
             target_type = "open"
 
-        result.append({
+        formatted: dict = {
             "step_type": step_type,
             "end_condition": end_condition,
             "end_condition_value": end_condition_value,
             "target_type": target_type,
             "target_value_one": target_value_one,
             "target_value_two": target_value_two,
-        })
+        }
+        # Per-step note (shown on the watch) and Garmin exercise-catalog keys.
+        if step.get("notes"):
+            formatted["description"] = step["notes"]
+        if step.get("exercise_category") and step.get("exercise_name"):
+            formatted["exercise_category"] = step["exercise_category"]
+            formatted["exercise_name"] = step["exercise_name"]
+        result.append(formatted)
     return result
 
 

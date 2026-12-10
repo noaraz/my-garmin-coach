@@ -11,8 +11,8 @@ class SyncOrchestrator:
 
     Args:
         sync_service: An instance of GarminSyncService (or compatible mock).
-        formatter:    Callable that accepts (workout_name, steps, description)
-                      and returns a Garmin-formatted workout dict.
+        formatter:    Callable that accepts (workout_name, steps, description,
+                      *, sport_type) and returns a Garmin-formatted workout dict.
         resolver:     Callable that accepts (steps, ...) and returns resolved
                       step dicts ready for formatting.
     """
@@ -42,6 +42,7 @@ class SyncOrchestrator:
         workout_name: str,
         date: str,
         workout_description: str = "",
+        sport_type: str = "running",
     ) -> tuple[str, str | None]:
         """Resolve, format, push and schedule a single workout.
 
@@ -50,12 +51,15 @@ class SyncOrchestrator:
             workout_name:        Display name for the Garmin workout.
             date:                Calendar date string (YYYY-MM-DD).
             workout_description: Optional notes shown in Garmin Connect.
+            sport_type:          WorkoutTemplate.sport_type (running, strength).
 
         Returns:
             Tuple of (garmin_workout_id, garmin_schedule_id).
             garmin_schedule_id is None when Garmin's response omits it.
         """
-        formatted = self._formatter(workout_name, resolved_steps, workout_description)
+        formatted = self._formatter(
+            workout_name, resolved_steps, workout_description, sport_type=sport_type
+        )
         garmin_id: str = await self._sync_service.push_workout(formatted)
         schedule_id = self._sync_service.schedule_workout(garmin_id, date)
         return garmin_id, schedule_id
@@ -108,6 +112,7 @@ class SyncOrchestrator:
             - ``steps``       (list) — raw or resolved step dicts
             - ``date``        (str) — calendar date YYYY-MM-DD
             - ``description`` (str, optional) — notes shown in Garmin Connect
+            - ``sport_type``  (str, optional) — defaults to ``running``
 
         Returns:
             A dict with ``synced`` and ``failed`` counts.
@@ -121,6 +126,7 @@ class SyncOrchestrator:
                     workout.get("name", ""),
                     workout.get("steps", []),
                     workout.get("description", ""),
+                    sport_type=workout.get("sport_type", "running"),
                 )
                 garmin_id: str = await self._sync_service.push_workout(formatted)
                 date = workout.get("date", "")
