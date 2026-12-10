@@ -709,6 +709,32 @@ describe('WorkoutDetailPanel — strength workouts', () => {
     expect(screen.queryByText(/Zundefined/)).not.toBeInTheDocument()
   })
 
+  it('shows a matched strength session as completed without distance or pace', () => {
+    const strengthActivity: GarminActivity = {
+      ...mockActivity,
+      activity_type: 'strength_training',
+      name: 'Strength',
+      duration_sec: 2700,
+      distance_m: 0,
+      avg_pace_sec_per_km: null,
+    }
+    render(
+      <WorkoutDetailPanel
+        workout={{ ...mockWorkout, workout_template_id: 11, completed: true, activity: strengthActivity, matched_activity_id: 100 }}
+        template={strengthTemplate}
+        onClose={mockOnClose}
+        onReschedule={mockOnReschedule}
+        onRemove={mockOnRemove}
+        onUnpair={mockOnUnpair}
+        onUpdateNotes={mockOnUpdateNotes}
+        onNavigateToBuilder={mockOnNavigateToBuilder}
+      />
+    )
+    expect(screen.getByText('COMPLETED')).toBeInTheDocument()
+    expect(screen.queryByText('OFF TARGET')).not.toBeInTheDocument()
+    expect(screen.queryByText('0.0 km')).not.toBeInTheDocument()
+  })
+
   it('falls back to prettified catalog name and reps when no label', () => {
     renderStrength()
     expect(screen.getByText('Bent Over Row With Dumbell x10')).toBeInTheDocument()
