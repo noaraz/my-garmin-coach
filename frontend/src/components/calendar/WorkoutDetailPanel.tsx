@@ -18,20 +18,42 @@ interface ParsedStep {
   zone?: number
   repeat_count?: number
   steps?: ParsedStep[]
+  // Strength / open-target steps
+  duration_type?: string
+  reps?: number
+  notes?: string
+  exercise_name?: string
+}
+
+function prettifyExercise(name: string): string {
+  return name
+    .toLowerCase()
+    .split('_')
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(' ')
 }
 
 function formatStep(step: ParsedStep): string {
+  // Steps without a zone (strength, open targets) are described by their label
+  if (step.zone == null && step.notes) return step.notes
+
+  const target = step.zone != null ? ` @ Z${step.zone}` : ''
+  if (step.duration_type === 'reps' && step.reps != null) {
+    const name = step.exercise_name ? `${prettifyExercise(step.exercise_name)} ` : ''
+    return `${name}x${step.reps}${target}`
+  }
   if (step.duration_sec != null) {
     const mins = step.duration_sec / 60
     const label = mins >= 1 ? `${mins % 1 === 0 ? mins : mins.toFixed(1)}m` : `${step.duration_sec}s`
-    return `${label} @ Z${step.zone}`
+    return `${label}${target}`
   }
   const distM = step.distance_m ?? step.duration_distance_m
   if (distM != null) {
     const label = distM >= 1000 ? `${(distM / 1000).toFixed(1)}km` : `${distM}m`
-    return `${label} @ Z${step.zone}`
+    return `${label}${target}`
   }
-  return `Z${step.zone}`
+  if (step.exercise_name) return prettifyExercise(step.exercise_name)
+  return step.zone != null ? `Z${step.zone}` : 'Until lap'
 }
 
 function StepList({ steps, indent = 0 }: { steps: ParsedStep[]; indent?: number }) {
@@ -133,6 +155,7 @@ function syncStatusText(status: SyncStatus): string {
 function zoneStripeColor(sportType: string | undefined): string {
   if (sportType === 'running') return 'var(--color-zone-1)'
   if (sportType === 'cycling') return 'var(--color-zone-2)'
+  if (sportType === 'strength') return 'var(--sport-strength)'
   return 'var(--zone-default)'
 }
 

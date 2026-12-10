@@ -37,6 +37,7 @@ function syncStatusLabel(status: SyncStatus): string {
 function zoneStripeColor(sportType: string | undefined): string {
   if (sportType === 'running') return 'var(--color-zone-1)'
   if (sportType === 'cycling') return 'var(--color-zone-2)'
+  if (sportType === 'strength') return 'var(--sport-strength)'
   return 'var(--zone-default)'
 }
 
