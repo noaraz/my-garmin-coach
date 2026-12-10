@@ -172,8 +172,7 @@ class ZoneService:
         caller already has freshly-computed zones.
         """
         from src.repositories.calendar import scheduled_workout_repository
-        from src.workout_resolver.models import WorkoutStep
-        from src.workout_resolver.resolver import resolve_workout
+        from src.services.calendar_service import resolve_builder_steps
 
         hr_zones_db = hr_zones if hr_zones is not None else await hr_zone_repository.get_by_profile(session, profile_id)
         pace_zones_db = pace_zones if pace_zones is not None else await pace_zone_repository.get_by_profile(session, profile_id)
@@ -209,17 +208,14 @@ class ZoneService:
             if template is None or not template.steps:
                 continue
 
-            raw_steps = json.loads(template.steps)
+            # Store formatter-ready steps (step_type / end_condition / target values) —
+            # the same translation CalendarService.schedule() and sync use. The
+            # workout_resolver's ResolvedStep shape is NOT accepted by the formatter.
             try:
-                steps = [WorkoutStep.model_validate(s) for s in raw_steps]
-                resolved = resolve_workout(
-                    steps, hr_zones=hr_zone_map, pace_zones=pace_zone_map
-                )
-                sw.resolved_steps = json.dumps([r.model_dump() for r in resolved])
+                resolved = resolve_builder_steps(template, hr_zone_map, pace_zone_map)
+                sw.resolved_steps = json.dumps(resolved) if resolved else None
             except Exception:  # noqa: BLE001
-                # Builder-format steps can't be validated by WorkoutStep.
-                # Leave resolved_steps as None so the sync fallback re-translates
-                # them on-the-fly using the freshly calculated zone maps.
+                # Unparseable steps — leave None so sync re-translates from the template.
                 sw.resolved_steps = None
 
             # Always mark modified so the next sync re-pushes with fresh zone maps.
