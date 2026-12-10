@@ -209,19 +209,22 @@ Coach-provided strength sessions import via the same CSV pipeline and sync to Ga
 workouts per day regardless of sport.
 
 ### Backend
-- [ ] `garmin/exercise_catalog.py` + vendored `garmin/exercise_catalog.json` (Garmin public catalog)
-- [ ] `plan_step_parser.parse_strength_spec()` — strength notation (see CLAUDE.md)
-- [ ] `validate_plan` / `commit_plan` dispatch on `sport_type == "strength"`
-- [ ] Entry identity `(date, name)`; duplicate `(date, name)` rejected at validation
-- [ ] Per-date multiset diff shared by `_compute_diff` + `commit_plan`
-- [ ] `_get_completed_keys` → `set[(date, name)]`
-- [ ] `CalendarService.reschedule` moves only the `(old_date, template.name)` plan entry
-- [ ] Sport-aware `match_activities`
-- [ ] Formatter: sport type, reps end condition, step `description` / `category` / `exerciseName`
+- [x] `garmin/exercise_catalog.py` + vendored `garmin/exercise_catalog.json` (Garmin public catalog)
+- [x] `plan_step_parser.parse_strength_spec()` — strength notation (see CLAUDE.md)
+- [x] `validate_plan` / `commit_plan` dispatch on `sport_type == "strength"`
+- [x] Entry identity `(date, name)`; duplicate `(date, name)` rejected at validation
+- [x] Per-date multiset diff shared by `_compute_diff` + `commit_plan`
+- [x] `_get_completed_keys` → `set[(date, name)]`
+- [x] `CalendarService.reschedule` moves only the `(old_date, template.name)` plan entry
+- [x] Sport-aware `match_activities`
+- [x] Formatter: sport type, reps end condition, step `description` / `category` / `exerciseName`
 
 ### Frontend
-- [ ] Strength step display in `WorkoutDetailPanel`; `--sport-strength` stripe token
-- [ ] Diff list keys `date+name`
+- [x] Strength step display in `WorkoutDetailPanel`; `--sport-strength` stripe token
+- [x] Diff list keys — already index-based, no change needed
 
 ### Tests
-- [ ] Parser, catalog, formatter unit tests; import + sync integration tests
+- [x] Parser, catalog, formatter unit tests; import + sync integration tests
+
+### Pending
+- [ ] Verify on a real watch: Strength sport, exercise names/animations, rep targets, notes

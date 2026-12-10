@@ -9,15 +9,16 @@ Last updated: 2026-12-10 — Strength workouts (in progress)
 | Task | Status |
 |------|--------|
 | Phase 0: docs + vendor Garmin exercise catalog (`backend/src/garmin/exercise_catalog.json`) | ✅ |
-| Exercise catalog module (validate keys, suggestions, display names) | ⬜ |
-| Formatter: sport type (`strength_training`), reps end condition, step `description` / `category` / `exerciseName` | ⬜ |
-| Thread `template.sport_type` through facade → orchestrator → sync | ⬜ |
-| Strength step notation parser (`sport_type=strength` rows in Plan Coach CSV) | ⬜ |
-| Plan import: multiple workouts per day (any sport) — `(date, name)` identity, per-date multiset diff | ⬜ |
-| Reschedule moves only the matching plan entry `(date, name)` | ⬜ |
-| Sport-aware activity matching | ⬜ |
-| Frontend: strength step display + `--sport-strength` stripe | ⬜ |
-| Verify on a real watch (sport = Strength, exercise names, reps) | ⬜ |
+| Exercise catalog module (validate keys, suggestions, display names) | ✅ |
+| Formatter: sport type (`strength_training`), reps end condition, step `description` / `category` / `exerciseName` | ✅ |
+| Thread `template.sport_type` through facade → orchestrator → sync | ✅ |
+| Strength step notation parser (`sport_type=strength` rows in Plan Coach CSV) | ✅ |
+| Plan import: multiple workouts per day (any sport) — `(date, name)` identity, per-date multiset diff | ✅ |
+| Reschedule moves only the matching plan entry `(date, name)` | ✅ |
+| Sport-aware activity matching | ✅ |
+| Frontend: strength step display + `--sport-strength` stripe | ✅ |
+| Verify on a real watch (sport = Strength, exercise names, reps) — needs a real Garmin account | ⬜ |
+| 733 backend tests passing; 343 frontend tests passing | ✅ |
 
 ---
 

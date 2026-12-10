@@ -108,7 +108,7 @@ Each feature has its own `PLAN.md` (what to build, tests, data model) and
 | Infrastructure | `features/infrastructure/` | Docker Compose, Render deployment, project scaffolding |
 | Activity Fetch | `features/garmin-activity-fetch/` | Fetch Garmin activities, compliance tracking, bidirectional sync |
 | Workout Detail Panel | `features/calendar/` | Slide-out Quick View panel for workout/activity details |
-| Plan Coach | `features/plan-coach/` | Multi-week training plan via CSV import or Gemini Flash chat; validate/diff/commit pipeline; smart merge (keep unchanged + completed workouts on re-import) |
+| Plan Coach | `features/plan-coach/` | Multi-week training plan via CSV import or Gemini Flash chat; validate/diff/commit pipeline; smart merge (keep unchanged + completed workouts on re-import); strength rows (`sport_type=strength`) with Garmin exercise-catalog keys; any number of workouts per day |
 | Status Indicators | `features/status-indicators/` | Garmin connection dot + Zones "Not set" inline warning in sidebar; Garmin toolbar button on CalendarPage |
 | Onboarding | `features/onboarding/` | First-time modal wizard (7 steps, localStorage flag) + Help page with Replay tour |
 | Mobile Responsive | `features/mobile-responsive/` | Bottom tab bar, TodayPage, responsive layout for all pages |
@@ -741,6 +741,15 @@ Garmin's own calendar shows BOTH the scheduled planned workout AND the completed
 **Why idempotent**: once `garmin_workout_id` is cleared, the query finds no rows on subsequent syncs.
 
 ---
+
+## Strength Workouts + Multi-Workout Days (added 2026-12-10)
+
+- **Sport type reaches Garmin**: `format_workout(..., sport_type=template.sport_type)`; `strength` → `strength_training` (`SPORT_TYPES` in `garmin/constants.py`). Never hardcode running in sync paths.
+- **Exercise catalog**: `backend/src/garmin/exercise_catalog.json` (vendored; refresh via `backend/scripts/update_exercise_catalog.py`). It is NOT under a `data/` dir because `.gitignore` ignores every `data/`. Garmin silently drops invalid `category`/`exerciseName` pairs — always validate with `exercise_catalog.is_valid()`. Garmin's own keys contain typos (`ROW/BENT_OVER_ROW_WITH_DUMBELL`).
+- **Step notes → Garmin**: builder `notes` → formatter `description` for all sports (shown on the watch).
+- **Plan entries are `(date, name)`** — any number per day, any sport. Import diff/commit use the pure `_match_entries()` per-date multiset match; never key import logic by date alone. Reschedule moves only the `(old_date, template.name)` plan entry.
+- **Activity matching is sport-aware**: `sport_family(activity_type)` must equal the template's `sport_type`. Only running activities are fetched today, so strength workouts are never auto-completed.
+- **Strength notation**: see `features/plan-coach/CLAUDE.md`. A label ending in `<n>s`/`<n>m` becomes a timed step — write "then 8s hold", not "then hold 8s", for a lap-button step.
 
 ## Garmin SSO & API
 
