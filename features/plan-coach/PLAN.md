@@ -227,5 +227,8 @@ workouts per day regardless of sport.
 ### Tests
 - [x] Parser, catalog, formatter unit tests; import + sync integration tests
 
+### Verified
+- [x] Render preview (PR #121): strength import, calendar cards, detail panel
+
 ### Pending
 - [ ] Verify on a real watch: Strength sport, exercise names/animations, rep targets, notes

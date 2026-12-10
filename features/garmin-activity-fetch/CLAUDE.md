@@ -8,6 +8,9 @@
 - **FK name**: `matched_activity_id` (not `garmin_activity_id` — avoids collision with existing `garmin_workout_id`)
 - **Compliance thresholds**: ±20% = green, 21-50% = yellow, >50% = red
 - **Zero planned values**: Treat as null (no target) to avoid division by zero
+- **Sport-aware matching**: `sport_family(activity_type)` (`_SPORT_FAMILIES` in `activity_fetch_service.py`) must equal the template's `sport_type`. Only types in `_SPORT_FAMILIES` are stored — running variants + `strength_training`. Add a type there to fetch a new sport.
+- **Strength activities**: Garmin sends `distance`/`averageSpeed` as `None` → stored as `distance_m=0`, `avg_pace_sec_per_km=None` (always `raw.get(k) or 0`, never `float(raw.get(k, 0))`). Frontend hides distance when `distance_m <= 0`.
+- **Strength compliance**: `plannedMetricsFor(sportType, …)` in `frontend/src/utils/compliance.ts` returns null metrics for strength → `completed_no_plan` ("COMPLETED"). Rep/lap-button steps have no duration, so comparing time would always read off target.
 - **Fixie proxy**: NOT needed for activity fetches (only for OAuth login)
 
 ## Data Model

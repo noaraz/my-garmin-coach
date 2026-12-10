@@ -1,6 +1,6 @@
 # STATUS.md — GarminCoach Progress Tracker
 
-Last updated: 2026-12-10 — Strength workouts (in progress)
+Last updated: 2026-12-10 — Strength workouts + multi-workout days (verified on Render preview, PR #121)
 
 ## In Progress
 
@@ -19,8 +19,9 @@ Last updated: 2026-12-10 — Strength workouts (in progress)
 | Frontend: strength step display + `--sport-strength` stripe | ✅ |
 | Fetch `strength_training` activities → auto-complete same-day strength workouts; strength compliance = COMPLETED, no "0.0 km" | ✅ |
 | Fix: zone recalculation wrote unusable `resolved_steps` (resolver format) → now formatter-ready | ✅ |
+| Verified on Render preview (PR #121) — import, calendar, detail panel | ✅ |
 | Verify on a real watch (sport = Strength, exercise names, reps) — needs a real Garmin account | ⬜ |
-| 733 backend tests passing; 343 frontend tests passing | ✅ |
+| 735 backend tests passing; 346 frontend tests passing | ✅ |
 
 ---
 
