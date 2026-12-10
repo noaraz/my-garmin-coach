@@ -8,6 +8,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from unittest.mock import MagicMock
 
+from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from src.db.models import GarminActivity, ScheduledWorkout, WorkoutTemplate
@@ -89,6 +90,32 @@ class TestFetchAndStore:
 
         assert result.fetched == 1
         assert result.stored == 0
+
+
+    async def test_fetch_and_store_saves_strength_activity_without_distance(
+        self, session: AsyncSession
+    ) -> None:
+        """Strength sessions are stored even though Garmin reports no distance/speed."""
+        raw = _make_raw_activity(activity_id="gid-str", type_key="strength_training")
+        raw["distance"] = None
+        raw["averageSpeed"] = None
+        adapter = MagicMock()
+        adapter.get_activities_by_date.return_value = [raw]
+
+        result = await ActivityFetchService().fetch_and_store(
+            adapter, session, user_id=1, start_date="2026-03-01", end_date="2026-03-31"
+        )
+        await session.commit()
+
+        assert result.stored == 1
+        stored = (
+            await session.exec(
+                select(GarminActivity).where(GarminActivity.garmin_activity_id == "gid-str")
+            )
+        ).one()
+        assert stored.activity_type == "strength_training"
+        assert stored.distance_m == 0.0
+        assert stored.avg_pace_sec_per_km is None
 
 
 class TestMatchActivities:
@@ -288,3 +315,28 @@ class TestMatchActivitiesSportAware:
         assert matched == 0
         await session.refresh(strength)
         assert strength.completed is False
+
+    async def test_strength_activity_completes_same_day_strength_not_run(
+        self, session: AsyncSession
+    ) -> None:
+        strength = await self._sw(session, "Strength A", "strength")
+        run = await self._sw(session, "Easy Run", "running")
+        activity = GarminActivity(
+            garmin_activity_id="sport-act-str", user_id=1, activity_type="strength_training",
+            name="Strength", start_time=datetime(2026, 3, 10, 18, 0, 0),  # noqa: DTZ001
+            date=date(2026, 3, 10), duration_sec=2700.0, distance_m=0.0,
+        )
+        session.add(activity)
+        await session.commit()
+
+        matched = await ActivityFetchService().match_activities(
+            session, user_id=1, start_date=date(2026, 3, 1), end_date=date(2026, 3, 31)
+        )
+        await session.commit()
+
+        assert matched == 1
+        await session.refresh(strength)
+        await session.refresh(run)
+        assert strength.matched_activity_id == activity.id
+        assert strength.completed is True
+        assert run.matched_activity_id is None
