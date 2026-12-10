@@ -135,6 +135,13 @@ jobs:
       - name: Trigger Render deploy (runs alembic upgrade head)
         run: curl -f -X POST "${{ secrets.RENDER_DEPLOY_HOOK_URL }}"
 
+      - name: Deploy Cloudflare Worker
+        working-directory: deploy/cloudflare-worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        if: env.CLOUDFLARE_API_TOKEN != ''
+        run: npx --yes wrangler deploy
+
       - name: Notify Cloudflare Worker of new release
         env:
           CLOUDFLARE_WORKER_URL: ${{ secrets.CLOUDFLARE_WORKER_URL }}
