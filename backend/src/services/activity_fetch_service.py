@@ -10,12 +10,18 @@ from sqlalchemy.exc import IntegrityError
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from src.db.models import GarminActivity, ScheduledWorkout
+from src.db.models import GarminActivity, ScheduledWorkout, WorkoutTemplate
 from src.garmin.converters import speed_to_pace
 
 logger = logging.getLogger(__name__)
 
 _RUNNING_TYPES = ("running", "trail_running", "treadmill_running", "track_running")
+_SPORT_FAMILIES = {t: "running" for t in _RUNNING_TYPES} | {"strength_training": "strength"}
+
+
+def sport_family(activity_type: str) -> str:
+    """Map a Garmin activity typeKey to a WorkoutTemplate.sport_type family."""
+    return _SPORT_FAMILIES.get(activity_type, activity_type)
 
 
 @dataclass
@@ -53,10 +59,11 @@ class ActivityFetchService:
     ) -> GarminActivity | None:
         """Parse a raw Garmin activity dict into a GarminActivity model.
 
-        Returns None if the activity is not a running type.
+        Returns None if the activity's sport has no plannable workout type
+        (see ``_SPORT_FAMILIES``: running variants and strength training).
         """
         type_key = raw.get("activityType", {}).get("typeKey", "")
-        if type_key not in _RUNNING_TYPES:
+        if type_key not in _SPORT_FAMILIES:
             return None
 
         avg_speed = raw.get("averageSpeed", 0.0) or 0.0
@@ -80,8 +87,9 @@ class ActivityFetchService:
             name=raw.get("activityName", "Activity"),
             start_time=activity_start,
             date=activity_date,
-            duration_sec=float(raw.get("duration", 0)),
-            distance_m=float(raw.get("distance", 0)),
+            duration_sec=float(raw.get("duration") or 0),
+            # Strength sessions report no distance (None or absent).
+            distance_m=float(raw.get("distance") or 0),
             avg_hr=raw.get("averageHR"),
             max_hr=raw.get("maxHR"),
             avg_pace_sec_per_km=avg_pace,
@@ -159,9 +167,16 @@ class ActivityFetchService:
         end_date: date,
     ) -> int:
         """Auto-pair unmatched activities with scheduled workouts. Returns match count."""
-        unmatched_workouts = (
+        # Join the template sport so activities only pair with workouts of the same
+        # sport family (a run must not complete a same-day strength session).
+        unmatched_rows = (
             await session.exec(
-                select(ScheduledWorkout).where(
+                select(ScheduledWorkout, WorkoutTemplate.sport_type)
+                .outerjoin(
+                    WorkoutTemplate,
+                    ScheduledWorkout.workout_template_id == WorkoutTemplate.id,  # type: ignore[arg-type]
+                )
+                .where(
                     ScheduledWorkout.user_id == user_id,
                     ScheduledWorkout.date >= start_date,
                     ScheduledWorkout.date <= end_date,
@@ -169,6 +184,8 @@ class ActivityFetchService:
                 )
             )
         ).all()
+        unmatched_workouts = [sw for sw, _ in unmatched_rows]
+        sport_by_sw_id = {sw.id: sport or "running" for sw, sport in unmatched_rows}
 
         if not unmatched_workouts:
             return 0
@@ -199,14 +216,16 @@ class ActivityFetchService:
 
         match_count = 0
         for workout in unmatched_workouts:
-            candidates = activities_by_date.get(workout.date, [])
+            day_activities = activities_by_date.get(workout.date, [])
+            sport = sport_by_sw_id[workout.id]
+            candidates = [a for a in day_activities if sport_family(a.activity_type) == sport]
             best = self._pick_best_match(candidates)
             if best is not None:
                 workout.matched_activity_id = best.id
                 workout.completed = True
                 workout.updated_at = datetime.now(timezone.utc).replace(tzinfo=None)
                 session.add(workout)
-                candidates.remove(best)
+                day_activities.remove(best)
                 paired_ids.add(best.id)
                 match_count += 1
 

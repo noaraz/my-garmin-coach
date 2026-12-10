@@ -229,3 +229,20 @@ class TestFetchAndStoreUpsert:
         )
 
         assert existing.date == original_date
+
+
+class TestSportFamily:
+    @pytest.mark.parametrize(
+        ("type_key", "family"),
+        [
+            ("running", "running"),
+            ("trail_running", "running"),
+            ("treadmill_running", "running"),
+            ("strength_training", "strength"),
+            ("cycling", "cycling"),
+        ],
+    )
+    def test_sport_family_maps_activity_type(self, type_key: str, family: str) -> None:
+        from src.services.activity_fetch_service import sport_family
+
+        assert sport_family(type_key) == family

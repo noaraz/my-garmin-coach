@@ -2,7 +2,7 @@ import { useState } from 'react'
 import type { ScheduledWorkoutWithActivity, WorkoutTemplate, SyncStatus, GarminActivity } from '../../api/types'
 import { computeDurationFromSteps, computeDistanceFromSteps, formatClock, formatKm } from '../../utils/workoutStats'
 import { generateDescriptionFromSteps } from '../../utils/generateDescription'
-import { computeCompliance } from '../../utils/compliance'
+import { computeCompliance, plannedMetricsFor } from '../../utils/compliance'
 
 interface WorkoutCardProps {
   workout: ScheduledWorkoutWithActivity
@@ -37,6 +37,7 @@ function syncStatusLabel(status: SyncStatus): string {
 function zoneStripeColor(sportType: string | undefined): string {
   if (sportType === 'running') return 'var(--color-zone-1)'
   if (sportType === 'cycling') return 'var(--color-zone-2)'
+  if (sportType === 'strength') return 'var(--sport-strength)'
   return 'var(--zone-default)'
 }
 
@@ -47,7 +48,7 @@ function getComplianceStripeColor(
   distanceM: number | null,
 ): string | null {
   if (!activity) return null
-  const planned = template ? { duration_sec: durationSec, distance_m: distanceM } : null
+  const planned = template ? plannedMetricsFor(template.sport_type, durationSec, distanceM) : null
   const actual = { duration_sec: activity.duration_sec, distance_m: activity.distance_m }
   const result = computeCompliance(planned, actual)
   return result.color
@@ -186,7 +187,7 @@ export function WorkoutCard({ workout, template, onRemove, onCardClick, displayN
               color: 'var(--text-muted)',
               lineHeight: 1,
             }}>
-              {formatKm(workout.activity.distance_m)}
+              {workout.activity.distance_m > 0 ? formatKm(workout.activity.distance_m) : ''}
             </span>
             {workout.activity.avg_hr != null && (
               <span style={{

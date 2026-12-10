@@ -5,7 +5,7 @@ V1: delegates to the existing format_workout() in formatter.py.
 V2: builds typed RunningWorkout using garminconnect 0.3.x step builders.
 
 The facade's build_workout() signature matches SyncOrchestrator's
-formatter callable contract: (workout_name, steps, description) -> dict.
+formatter callable contract: (workout_name, steps, description, *, sport_type) -> dict.
 """
 from __future__ import annotations
 
@@ -28,6 +28,8 @@ class WorkoutFacade:
         workout_name: str,
         resolved_steps: list[dict[str, Any]],
         workout_description: str = "",
+        *,
+        sport_type: str = "running",
     ) -> dict[str, Any]:
         """Convert internal workout data to Garmin-uploadable format.
 
@@ -36,14 +38,19 @@ class WorkoutFacade:
         serializes to the same dict format for upload.
         """
         if self._auth_version == GarminAuthVersion.V2:
-            return self._build_v2(workout_name, resolved_steps, workout_description)
-        return format_workout(workout_name, resolved_steps, workout_description)
+            return self._build_v2(
+                workout_name, resolved_steps, workout_description, sport_type
+            )
+        return format_workout(
+            workout_name, resolved_steps, workout_description, sport_type=sport_type
+        )
 
     def _build_v2(
         self,
         workout_name: str,
         resolved_steps: list[dict[str, Any]],
         workout_description: str,
+        sport_type: str = "running",
     ) -> dict[str, Any]:
         """Build workout dict using garminconnect 0.3.x step builders.
 
@@ -52,4 +59,6 @@ class WorkoutFacade:
         This method exists as the extension point for adopting typed models
         (RunningWorkout, create_warmup_step, etc.) in a follow-up.
         """
-        return format_workout(workout_name, resolved_steps, workout_description)
+        return format_workout(
+            workout_name, resolved_steps, workout_description, sport_type=sport_type
+        )

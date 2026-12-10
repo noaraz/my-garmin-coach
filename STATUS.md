@@ -1,10 +1,27 @@
 # STATUS.md — GarminCoach Progress Tracker
 
-Last updated: 2026-11-30 — v1.9.1 Release
+Last updated: 2026-12-10 — Strength workouts + multi-workout days (verified on Render preview, PR #121)
 
 ## In Progress
 
-_(nothing)_
+### Strength Workouts + Multi-Workout Days (Plan Coach → Garmin)
+
+| Task | Status |
+|------|--------|
+| Phase 0: docs + vendor Garmin exercise catalog (`backend/src/garmin/exercise_catalog.json`) | ✅ |
+| Exercise catalog module (validate keys, suggestions, display names) | ✅ |
+| Formatter: sport type (`strength_training`), reps end condition, step `description` / `category` / `exerciseName` | ✅ |
+| Thread `template.sport_type` through facade → orchestrator → sync | ✅ |
+| Strength step notation parser (`sport_type=strength` rows in Plan Coach CSV) | ✅ |
+| Plan import: multiple workouts per day (any sport) — `(date, name)` identity, per-date multiset diff | ✅ |
+| Reschedule moves only the matching plan entry `(date, name)` | ✅ |
+| Sport-aware activity matching | ✅ |
+| Frontend: strength step display + `--sport-strength` stripe | ✅ |
+| Fetch `strength_training` activities → auto-complete same-day strength workouts; strength compliance = COMPLETED, no "0.0 km" | ✅ |
+| Fix: zone recalculation wrote unusable `resolved_steps` (resolver format) → now formatter-ready | ✅ |
+| Verified on Render preview (PR #121) — import, calendar, detail panel | ✅ |
+| Verify on a real watch (sport = Strength, exercise names, reps) — needs a real Garmin account | ⬜ |
+| 735 backend tests passing; 346 frontend tests passing | ✅ |
 
 ---
 

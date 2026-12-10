@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from src.services.plan_import_service import (
     ParsedWorkout,
     _compute_diff,
-    _get_completed_dates,
+    _get_completed_keys,
     commit_plan,
 )
 
@@ -50,7 +50,7 @@ class TestComputeDiff:
         incoming = [_pw("2026-04-07", "Easy Run", "40m@Z2")]
         active = [_active("2026-04-07", "Easy Run", "30m@Z2")]
 
-        result = _compute_diff(incoming, active, completed_dates={"2026-04-07"})
+        result = _compute_diff(incoming, active, completed_keys={("2026-04-07", "Easy Run")})
 
         assert len(result.completed_locked) == 1
         assert result.completed_locked[0].date == "2026-04-07"
@@ -115,7 +115,7 @@ class TestComputeDiff:
         active = [_active("2026-04-24", "Long Run 7K", "10m@Z1 + 50m@Z2")]
 
         # completed_dates reflects the rescheduled DB date AND the plan date (from helper)
-        result = _compute_diff(incoming, active, completed_dates={"2026-04-23", "2026-04-24"})
+        result = _compute_diff(incoming, active, completed_keys={("2026-04-23", "Long Run 7K"), ("2026-04-24", "Long Run 7K")})
 
         assert len(result.completed_locked) == 0  # absent from incoming → silent preserve
         assert len(result.removed) == 0
@@ -127,14 +127,14 @@ class TestComputeDiff:
         incoming: list[ParsedWorkout] = []
         active = [_active("2020-01-01", "Old Run", "30m@Z2")]
 
-        result = _compute_diff(incoming, active, completed_dates={"2020-01-01"})
+        result = _compute_diff(incoming, active, completed_keys={("2020-01-01", "Old Run")})
 
         assert len(result.completed_locked) == 0
         assert len(result.past_locked) == 0
         assert len(result.removed) == 0
 
 
-class TestGetCompletedDates:
+class TestGetCompletedKeys:
     async def test_duplicate_name_only_adds_matching_steps_entry(self) -> None:
         # Plan has two "Easy Run" entries with different steps. Only one is paired.
         # Only the matched plan-entry date should be added — not both.
@@ -155,12 +155,12 @@ class TestGetCompletedDates:
         ]
         session.exec.return_value = mock_result
 
-        completed = await _get_completed_dates(session, plan_id=1, active_parsed=active_parsed)
+        completed = await _get_completed_keys(session, plan_id=1, active_parsed=active_parsed)
 
         # DB date always included
-        assert "2026-04-01" in completed
-        # Plan-entry date for the matched (name, steps) — same date here, no reschedule
-        assert "2026-04-08" not in completed  # steps_b was NOT paired
+        assert ("2026-04-01", "Easy Run") in completed
+        # Plan-entry key for the matched (name, steps) — same date here, no reschedule
+        assert ("2026-04-08", "Easy Run") not in completed  # steps_b was NOT paired
 
     async def test_rescheduled_paired_workout_adds_plan_entry_date(self) -> None:
         # Workout planned April 24, rescheduled to April 23, then paired.
@@ -179,10 +179,10 @@ class TestGetCompletedDates:
         ]
         session.exec.return_value = mock_result
 
-        completed = await _get_completed_dates(session, plan_id=1, active_parsed=active_parsed)
+        completed = await _get_completed_keys(session, plan_id=1, active_parsed=active_parsed)
 
-        assert "2026-04-23" in completed   # actual DB date
-        assert "2026-04-24" in completed   # plan-entry date added via name+steps match
+        assert ("2026-04-23", "Long Run") in completed   # actual DB date
+        assert ("2026-04-24", "Long Run") in completed   # plan-entry key via name+steps match
 
 
 class TestCommitPlanPastLocked:
@@ -227,7 +227,7 @@ class TestCommitPlanPastLocked:
         completed_result.all.return_value = []
         template_result = MagicMock()
         template_result.all.return_value = []
-        session.exec.side_effect = [sw_result, completed_result, template_result]
+        session.exec.side_effect = [template_result, sw_result, completed_result]
 
         with patch("src.services.plan_import_service.get_active_plan", return_value=active):
             result = await commit_plan(
@@ -236,3 +236,47 @@ class TestCommitPlanPastLocked:
 
         # 1 kept past workout + 1 new future workout = 2 total
         assert result.workout_count == 2
+
+
+class TestComputeDiffMultiplePerDay:
+    def test_two_new_workouts_same_day_both_added(self) -> None:
+        incoming = [_pw("2027-01-03", "Long Run", "60m@Z2"), _pw("2027-01-03", "Strength A", "S")]
+
+        result = _compute_diff(incoming, [])
+
+        assert sorted(w.name for w in result.added) == ["Long Run", "Strength A"]
+
+    def test_same_day_pair_unchanged(self) -> None:
+        incoming = [_pw("2027-01-03", "Long Run", "60m@Z2"), _pw("2027-01-03", "Strength A", "S")]
+        active = [_active("2027-01-03", "Strength A", "S"), _active("2027-01-03", "Long Run", "60m@Z2")]
+
+        result = _compute_diff(incoming, active)
+
+        assert len(result.unchanged) == 2
+        assert result.added == result.removed == result.changed == []
+
+    def test_renamed_single_workout_is_changed_with_old_name(self) -> None:
+        result = _compute_diff(
+            [_pw("2099-01-03", "Tempo", "20m@Z4")], [_active("2099-01-03", "Easy", "30m@Z2")]
+        )
+
+        assert [(w.name, w.old_name) for w in result.changed] == [("Tempo", "Easy")]
+
+    def test_extra_workout_on_existing_day_is_added_not_changed(self) -> None:
+        incoming = [_pw("2099-01-03", "Long Run", "60m@Z2"), _pw("2099-01-03", "Strength A", "S")]
+        active = [_active("2099-01-03", "Long Run", "60m@Z2")]
+
+        result = _compute_diff(incoming, active)
+
+        assert [w.name for w in result.added] == ["Strength A"]
+        assert [w.name for w in result.unchanged] == ["Long Run"]
+        assert result.changed == []
+
+    def test_completed_key_locks_only_that_workout(self) -> None:
+        incoming = [_pw("2099-01-03", "Long Run", "70m@Z2"), _pw("2099-01-03", "Strength A", "S2")]
+        active = [_active("2099-01-03", "Long Run", "60m@Z2"), _active("2099-01-03", "Strength A", "S")]
+
+        result = _compute_diff(incoming, active, completed_keys={("2099-01-03", "Long Run")})
+
+        assert [w.name for w in result.completed_locked] == ["Long Run"]
+        assert [w.name for w in result.changed] == ["Strength A"]

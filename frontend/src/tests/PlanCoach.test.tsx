@@ -178,6 +178,35 @@ describe('CsvImportTab file upload', () => {
     expect(validateBtn).toBeDisabled()
   })
 
+  it('sends quoted strength rows with commas intact, next to a run on the same day', async () => {
+    const user = userEvent.setup()
+    mockValidatePlan.mockResolvedValue(successResult)
+    await renderCsvTab()
+
+    const spec = 'Warmup 10m, 2x(Bench dips x10 [TRICEPS_EXTENSION/BENCH_DIP] + Rest)'
+    const csvContent = [
+      'date,name,steps_spec,sport_type,description',
+      '2026-12-13,Long Run,60m@Z2,running,',
+      `2026-12-13,Strength A,"${spec}",strength,"Slow, controlled"`,
+    ].join('\n')
+    const file = new File([csvContent], 'plan.csv', { type: 'text/csv' })
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement
+
+    await user.upload(input, file)
+    await user.click(screen.getByRole('button', { name: /validate/i }))
+
+    await waitFor(() => expect(mockValidatePlan).toHaveBeenCalledTimes(1))
+    const workouts = mockValidatePlan.mock.calls[0][1]
+    expect(workouts).toHaveLength(2)
+    expect(workouts[1]).toMatchObject({
+      date: '2026-12-13',
+      name: 'Strength A',
+      steps_spec: spec,
+      sport_type: 'strength',
+      description: 'Slow, controlled',
+    })
+  })
+
   it('shows validation results after successful upload', async () => {
     const user = userEvent.setup()
     mockValidatePlan.mockResolvedValue(successResult)

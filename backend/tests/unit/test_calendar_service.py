@@ -4,7 +4,7 @@ import json
 from datetime import date
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from src.db.models import ScheduledWorkout, TrainingPlan
+from src.db.models import ScheduledWorkout, TrainingPlan, WorkoutTemplate
 from src.services.calendar_service import CalendarService
 
 
@@ -124,6 +124,33 @@ class TestRescheduleUpdatesParsedWorkouts:
         assert "2026-04-23" in dates
         assert "2026-04-24" not in dates
         assert "2026-04-26" in dates
+
+    async def test_reschedule_moves_only_matching_entry_when_two_on_same_day(self) -> None:
+        # Arrange — run + strength on the same day; the strength SW is moved
+        service = CalendarService()
+        workout = _make_workout(sync_status="pending", workout_date=date(2026, 12, 13))
+        workout.training_plan_id = 7
+        workout.workout_template_id = 3
+        plan = TrainingPlan(
+            id=7, user_id=1, name="Plan", status="active", source="csv",
+            start_date=date(2026, 12, 13),
+            parsed_workouts=json.dumps([
+                {"date": "2026-12-13", "name": "Long Run", "steps_spec": "60m@Z2"},
+                {"date": "2026-12-13", "name": "Strength A", "steps_spec": "Bench dips x10"},
+            ]),
+        )
+        template = WorkoutTemplate(id=3, user_id=1, name="Strength A", sport_type="strength")
+        session = _make_session()
+        session.refresh = AsyncMock(return_value=None)
+        session.get = AsyncMock(side_effect=lambda model, _id: plan if model is TrainingPlan else template)
+
+        with patch("src.services.calendar_service.scheduled_workout_repository") as mock_repo:
+            mock_repo.get = AsyncMock(return_value=workout)
+            await service.reschedule(session, scheduled_id=1, new_date=date(2026, 12, 14), user_id=1)
+
+        # Assert — only the Strength A entry moved
+        pws = {pw["name"]: pw["date"] for pw in json.loads(plan.parsed_workouts)}
+        assert pws == {"Long Run": "2026-12-13", "Strength A": "2026-12-14"}
 
     async def test_reschedule_no_plan_does_not_raise(self) -> None:
         # SW with no training_plan_id — reschedule should still succeed silently

@@ -1,6 +1,7 @@
 """Integration tests for the plans API (Phase 1 + Phase 4 chat)."""
 from __future__ import annotations
 
+import json
 from datetime import date, timedelta
 from typing import Any
 from unittest.mock import patch
@@ -1174,3 +1175,207 @@ class TestCommitPlanGarminDedup:
         # Falls back to pending with no garmin_workout_id
         assert sws[0].garmin_workout_id is None
         assert sws[0].sync_status == "pending"
+
+
+# ---------------------------------------------------------------------------
+# Strength rows + multiple workouts per day (Phase 8)
+# ---------------------------------------------------------------------------
+
+_STRENGTH_SPEC = (
+    "Warmup 10m, 2x(Bench dips x10 [TRICEPS_EXTENSION/BENCH_DIP]"
+    " + Sumo floor row x10 [ROW/BENT_OVER_ROW_WITH_DUMBELL] + Rest)"
+)
+
+
+async def _import(client: AsyncClient, workouts: list[dict[str, Any]]) -> dict[str, Any]:
+    resp = await client.post("/api/v1/plans/validate", json={"name": "P", "workouts": workouts})
+    assert resp.status_code == 200, resp.json()
+    data = resp.json()
+    commit = await client.post(f"/api/v1/plans/{data['plan_id']}/commit")
+    assert commit.status_code == 200, commit.json()
+    return data
+
+
+async def _sws_on(session: AsyncSession, day: str) -> list[tuple[int, str]]:
+    from sqlmodel import select
+
+    from src.db.models import WorkoutTemplate
+
+    rows = (await session.exec(
+        select(ScheduledWorkout.id, WorkoutTemplate.name)
+        .join(WorkoutTemplate, ScheduledWorkout.workout_template_id == WorkoutTemplate.id)  # type: ignore[arg-type]
+        .where(ScheduledWorkout.date == date.fromisoformat(day))
+    )).all()
+    return sorted((sw_id, name) for sw_id, name in rows)
+
+
+class TestStrengthRows:
+    async def test_validate_strength_row_is_valid(
+        self, client: AsyncClient, session: AsyncSession
+    ) -> None:
+        resp = await client.post("/api/v1/plans/validate", json={
+            "name": "S",
+            "workouts": [_workout(_D1, name="Strength A", steps_spec=_STRENGTH_SPEC,
+                                  sport_type="strength")],
+        })
+
+        assert resp.status_code == 200
+        assert resp.json()["rows"][0]["valid"] is True
+
+    async def test_validate_strength_row_with_unknown_exercise_returns_suggestion(
+        self, client: AsyncClient, session: AsyncSession
+    ) -> None:
+        resp = await client.post("/api/v1/plans/validate", json={
+            "name": "S",
+            "workouts": [_workout(_D1, name="Strength A", sport_type="strength",
+                                  steps_spec="Dips x10 [TRICEPS_EXTENSION/BENCH_DIPS]")],
+        })
+
+        assert resp.status_code == 422
+        assert "TRICEPS_EXTENSION/BENCH_DIP" in str(resp.json())
+
+    async def test_validate_unsupported_sport_type_rejected(
+        self, client: AsyncClient, session: AsyncSession
+    ) -> None:
+        resp = await client.post("/api/v1/plans/validate", json={
+            "name": "S",
+            "workouts": [_workout(_D1, sport_type="curling")],
+        })
+
+        assert resp.status_code == 422
+        assert "sport_type" in str(resp.json())
+
+    async def test_commit_strength_row_creates_strength_template(
+        self, client: AsyncClient, session: AsyncSession
+    ) -> None:
+        from sqlmodel import select
+
+        from src.db.models import WorkoutTemplate
+
+        await _import(client, [_workout(_D1, name="Strength A", steps_spec=_STRENGTH_SPEC,
+                                        sport_type="strength")])
+
+        tmpl = (await session.exec(
+            select(WorkoutTemplate).where(WorkoutTemplate.name == "Strength A")
+        )).one()
+        assert tmpl.sport_type == "strength"
+        steps = json.loads(tmpl.steps or "[]")
+        assert steps[1]["steps"][0]["exercise_name"] == "BENCH_DIP"
+        assert tmpl.description is not None
+        assert "Bench dips x10" in tmpl.description
+
+
+class TestMultipleWorkoutsPerDay:
+    async def test_commit_two_workouts_same_day_creates_both(
+        self, client: AsyncClient, session: AsyncSession
+    ) -> None:
+        await _import(client, [
+            _workout(_D1, name="Easy Run"),
+            _workout(_D1, name="Strength A", steps_spec=_STRENGTH_SPEC, sport_type="strength"),
+        ])
+
+        names = [name for _, name in await _sws_on(session, _D1)]
+        assert names == ["Easy Run", "Strength A"]
+
+    async def test_commit_two_runs_same_day_creates_both(
+        self, client: AsyncClient, session: AsyncSession
+    ) -> None:
+        await _import(client, [
+            _workout(_D1, name="Easy AM", steps_spec="30m@Z2"),
+            _workout(_D1, name="Easy PM", steps_spec="20m@Z2"),
+        ])
+
+        names = [name for _, name in await _sws_on(session, _D1)]
+        assert names == ["Easy AM", "Easy PM"]
+
+    async def test_validate_duplicate_date_and_name_rejected(
+        self, client: AsyncClient, session: AsyncSession
+    ) -> None:
+        resp = await client.post("/api/v1/plans/validate", json={
+            "name": "Dup",
+            "workouts": [_workout(_D1, name="Easy Run"), _workout(_D1, name="Easy Run")],
+        })
+
+        assert resp.status_code == 422
+
+    async def test_reimport_same_day_pair_keeps_both_unchanged(
+        self, client: AsyncClient, session: AsyncSession
+    ) -> None:
+        rows = [
+            _workout(_D1, name="Easy Run"),
+            _workout(_D1, name="Strength A", steps_spec=_STRENGTH_SPEC, sport_type="strength"),
+        ]
+        await _import(client, rows)
+        before = await _sws_on(session, _D1)
+
+        data = await _import(client, rows)
+
+        diff = data["diff"]
+        assert len(diff["unchanged"]) == 2
+        assert diff["added"] == diff["removed"] == diff["changed"] == []
+        assert await _sws_on(session, _D1) == before  # same SW ids kept
+
+    async def test_changing_one_same_day_workout_leaves_other_untouched(
+        self, client: AsyncClient, session: AsyncSession
+    ) -> None:
+        run = _workout(_D1, name="Easy Run")
+        await _import(client, [
+            run,
+            _workout(_D1, name="Strength A", steps_spec=_STRENGTH_SPEC, sport_type="strength"),
+        ])
+        before = dict((name, sw_id) for sw_id, name in await _sws_on(session, _D1))
+
+        data = await _import(client, [
+            run,
+            _workout(_D1, name="Strength A", steps_spec="Warmup 10m, Bench dips x12",
+                     sport_type="strength"),
+        ])
+
+        assert [w["name"] for w in data["diff"]["changed"]] == ["Strength A"]
+        assert [w["name"] for w in data["diff"]["unchanged"]] == ["Easy Run"]
+        after = dict((name, sw_id) for sw_id, name in await _sws_on(session, _D1))
+        assert after["Easy Run"] == before["Easy Run"]
+        strength_sw = await session.get(ScheduledWorkout, after["Strength A"])
+        assert strength_sw is not None
+        from src.db.models import WorkoutTemplate
+
+        tmpl = await session.get(WorkoutTemplate, strength_sw.workout_template_id)
+        assert tmpl is not None and "x12" in (tmpl.steps or "")
+
+    async def test_dropping_one_same_day_workout_removes_only_it(
+        self, client: AsyncClient, session: AsyncSession
+    ) -> None:
+        run = _workout(_D1, name="Easy Run")
+        await _import(client, [
+            run,
+            _workout(_D1, name="Strength A", steps_spec=_STRENGTH_SPEC, sport_type="strength"),
+        ])
+
+        data = await _import(client, [run])
+
+        assert [w["name"] for w in data["diff"]["removed"]] == ["Strength A"]
+        assert [name for _, name in await _sws_on(session, _D1)] == ["Easy Run"]
+
+    async def test_completed_run_does_not_lock_same_day_strength(
+        self, client: AsyncClient, session: AsyncSession
+    ) -> None:
+        run = _workout(_D1, name="Easy Run")
+        await _import(client, [
+            run,
+            _workout(_D1, name="Strength A", steps_spec=_STRENGTH_SPEC, sport_type="strength"),
+        ])
+        run_id = dict((n, i) for i, n in await _sws_on(session, _D1))["Easy Run"]
+        sw = await session.get(ScheduledWorkout, run_id)
+        assert sw is not None
+        sw.matched_activity_id = 42
+        session.add(sw)
+        await session.commit()
+
+        data = await _import(client, [
+            _workout(_D1, name="Easy Run", steps_spec="40m@Z2"),
+            _workout(_D1, name="Strength A", steps_spec="Warmup 10m, Bench dips x12",
+                     sport_type="strength"),
+        ])
+
+        assert [w["name"] for w in data["diff"]["completed_locked"]] == ["Easy Run"]
+        assert [w["name"] for w in data["diff"]["changed"]] == ["Strength A"]

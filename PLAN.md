@@ -107,6 +107,7 @@ Features 6–7 are frontend. Feature 8 is auth. Deploy after auth.
 Feature 9 adds bidirectional Garmin sync with compliance tracking.
 Feature 10 adds a slide-out Quick View panel for workout/activity details.
 Feature 11 adds multi-week training plan creation via CSV import and Gemini Flash chat. Design spec: `docs/superpowers/specs/2026-03-17-plan-coach-design.md`
+Phase 7 (strength + multi-workout days): `sport_type=strength` CSV rows with Garmin exercise-catalog keys sync as Garmin Strength workouts; plan import supports any number of workouts per day. See `features/plan-coach/PLAN.md`.
 Phase 6 (prompt improvements): rolling 2–3 week horizon, health notes field, explicit fetch button with state machine. Design spec: `docs/superpowers/specs/2026-03-21-plan-coach-prompt-improvements-design.md`
 Feature 12 adds Garmin connection status + Zones "Not set" indicators in the sidebar and calendar toolbar. Design spec: `docs/superpowers/specs/2026-03-20-garmin-status-indicator-design.md`
 Feature 13 adds mobile-responsive layout with bottom tab bar, TodayPage, and responsive design for all pages. Visual design: `frontend/public/mobile-mockup.html`
