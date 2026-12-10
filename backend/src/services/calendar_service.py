@@ -204,10 +204,20 @@ class CalendarService:
                 plan = await session.get(TrainingPlan, scheduled.training_plan_id)
                 if plan and plan.parsed_workouts:
                     pws = json.loads(plan.parsed_workouts)
-                    for pw in pws:
-                        if pw.get("date") == old_date_str:
-                            pw["date"] = str(new_date)
-                            break
+                    # Several workouts can share a date — move only the entry for this
+                    # workout's template (falls back to the first entry on that date).
+                    template = (
+                        await session.get(WorkoutTemplate, scheduled.workout_template_id)
+                        if scheduled.workout_template_id is not None
+                        else None
+                    )
+                    on_day = [pw for pw in pws if pw.get("date") == old_date_str]
+                    entry = next(
+                        (pw for pw in on_day if template and pw.get("name") == template.name),
+                        on_day[0] if on_day else None,
+                    )
+                    if entry is not None:
+                        entry["date"] = str(new_date)
                     plan.parsed_workouts = json.dumps(pws)
                     session.add(plan)
         if notes is not None:

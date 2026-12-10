@@ -39,22 +39,31 @@ def _step_desc(step: dict) -> str:
     return f"{_fmt_dur(step)}{_zone_label(step)}"
 
 
-def generate_description(steps: list[dict]) -> str:
+def _strength_step_desc(step: dict) -> str:
+    """Strength steps are described by their label (e.g. "Bench dips x10")."""
+    return step.get("notes") or step.get("type", "")
+
+
+def generate_description(steps: list[dict], sport_type: str = "running") -> str:
     """Generate a short one-liner from a parsed steps list.
 
     Example: [warmup 10m Z1, run 25m Z2] → "10m@Z1, 25m@Z2"
+    Strength: "Warmup 10m, 2x (Bench dips x10 + Rest)"
     """
+    describe = _strength_step_desc if sport_type == "strength" else _step_desc
     parts = []
     for step in steps:
         if step.get("type") == "repeat":
-            inner = " + ".join(_step_desc(s) for s in step.get("steps", []))
+            inner = " + ".join(describe(s) for s in step.get("steps", []))
             parts.append(f"{step.get('repeat_count', 1)}x ({inner})")
         else:
-            parts.append(_step_desc(step))
+            parts.append(describe(step))
     return ", ".join(parts)
 
 
-def generate_description_from_steps(steps_json: str | None) -> str | None:
+def generate_description_from_steps(
+    steps_json: str | None, sport_type: str = "running"
+) -> str | None:
     """Parse steps JSON and return a generated description, or None if steps is empty/invalid."""
     if not steps_json:
         return None
@@ -62,6 +71,6 @@ def generate_description_from_steps(steps_json: str | None) -> str | None:
         steps = json.loads(steps_json)
         if not isinstance(steps, list) or not steps:
             return None
-        return generate_description(steps)
+        return generate_description(steps, sport_type)
     except (json.JSONDecodeError, KeyError, TypeError):
         return None
