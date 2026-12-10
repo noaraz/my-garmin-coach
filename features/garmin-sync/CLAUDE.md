@@ -18,10 +18,10 @@ Our step type → Garmin: "active" → "interval", all others 1:1.
 - Strength steps may carry `category` + `exerciseName` (Garmin catalog keys) and a `reps`
   end condition (`{10, reps}`). Garmin silently drops exercise names unless the workout sport
   is strength and the pair exists in the catalog.
-- Catalog: `garmin/data/exercises.json` (vendored copy of
+- Catalog: `garmin/exercise_catalog.json` (vendored copy of
   `https://connect.garmin.com/web-data/exercises/Exercises.json`; refresh with
   `backend/scripts/update_exercise_catalog.py`). Note Garmin's own typos, e.g.
-  `ROW/BENT_OVER_ROW_WITH_DUMELL`.
+  `ROW/BENT_OVER_ROW_WITH_DUMBELL`.
 - Step `notes` (builder) → `description` (Garmin) for all sports.
 
 ## Pace ↔ Speed

@@ -35,7 +35,7 @@ Steps separated by `,`; repeat groups `Nx(a + b + …)` as for running.
 | `<label> x8/side` | reps = 16 (Garmin counts total reps); "8/side" kept in the label |
 | `<label> 45s` / `<label> 2m` | interval, time |
 | `<label>` | interval, lap button (e.g. "to failure") |
-| `... [CATEGORY/EXERCISE_NAME]` | Garmin exercise-catalog key, validated against `garmin/data/exercises.json`; typos get 3 suggestions |
+| `... [CATEGORY/EXERCISE_NAME]` | Garmin exercise-catalog key, validated against `garmin/exercise_catalog.json`; typos get 3 suggestions |
 
 `<label>` → step `notes` → Garmin step `description` (shown on the watch). Labels can't contain `, + ( ) [ ]`.
 

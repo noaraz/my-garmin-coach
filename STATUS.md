@@ -8,7 +8,7 @@ Last updated: 2026-12-10 — Strength workouts (in progress)
 
 | Task | Status |
 |------|--------|
-| Phase 0: docs + vendor Garmin exercise catalog (`backend/src/garmin/data/exercises.json`) | ✅ |
+| Phase 0: docs + vendor Garmin exercise catalog (`backend/src/garmin/exercise_catalog.json`) | ✅ |
 | Exercise catalog module (validate keys, suggestions, display names) | ⬜ |
 | Formatter: sport type (`strength_training`), reps end condition, step `description` / `category` / `exerciseName` | ⬜ |
 | Thread `template.sport_type` through facade → orchestrator → sync | ⬜ |

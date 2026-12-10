@@ -209,7 +209,7 @@ Coach-provided strength sessions import via the same CSV pipeline and sync to Ga
 workouts per day regardless of sport.
 
 ### Backend
-- [ ] `garmin/exercise_catalog.py` + vendored `garmin/data/exercises.json` (Garmin public catalog)
+- [ ] `garmin/exercise_catalog.py` + vendored `garmin/exercise_catalog.json` (Garmin public catalog)
 - [ ] `plan_step_parser.parse_strength_spec()` — strength notation (see CLAUDE.md)
 - [ ] `validate_plan` / `commit_plan` dispatch on `sport_type == "strength"`
 - [ ] Entry identity `(date, name)`; duplicate `(date, name)` rejected at validation
