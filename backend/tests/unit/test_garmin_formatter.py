@@ -314,9 +314,13 @@ class TestSportType:
         assert result["sportType"] == expected
         assert result["workoutSegments"][0]["sportType"] == expected
 
-    def test_format_workout_unknown_sport_raises(self) -> None:
-        with pytest.raises(FormatterError):
-            format_workout("X", [_STRENGTH_STEP], sport_type="curling")
+    @pytest.mark.parametrize("sport_type", ["cycling", "run", "", None])
+    def test_format_workout_unknown_sport_falls_back_to_running(self, sport_type: str | None) -> None:
+        """Legacy templates with unsupported sport types still sync (as running), as before."""
+        result = format_workout("X", [_STRENGTH_STEP], sport_type=sport_type)  # type: ignore[arg-type]
+
+        assert result["sportType"]["sportTypeKey"] == "running"
+        assert result["workoutSegments"][0]["sportType"]["sportTypeKey"] == "running"
 
 
 class TestStrengthStep:

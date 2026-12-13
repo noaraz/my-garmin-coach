@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
+import pytest
 from httpx import AsyncClient
 from sqlmodel.ext.asyncio.session import AsyncSession
 
@@ -192,3 +193,85 @@ class TestWorkoutsAPI:
         await session.refresh(sw)
         assert sw.sync_status == "pending"
         assert sw.resolved_steps is None
+
+
+class TestWorkoutTemplateValidation:
+    """Template API validates sport type and strength step fields (same rules as CSV import)."""
+
+    @staticmethod
+    def _strength_step(**overrides: object) -> dict:
+        step: dict = {
+            "type": "interval", "duration_type": "reps", "reps": 10, "target_type": "open",
+            "exercise_category": "TRICEPS_EXTENSION", "exercise_name": "BENCH_DIP",
+        }
+        step.update(overrides)
+        return step
+
+    async def test_create_strength_with_valid_catalog_key_succeeds(self, client: AsyncClient) -> None:
+        payload = {"name": "S", "sport_type": "strength", "steps": [self._strength_step()]}
+
+        response = await client.post("/api/v1/workouts", json=payload)
+
+        assert response.status_code == 201
+
+    async def test_create_with_unsupported_sport_type_returns_422(self, client: AsyncClient) -> None:
+        response = await client.post("/api/v1/workouts", json={"name": "C", "sport_type": "cycling"})
+
+        assert response.status_code == 422
+
+    async def test_create_with_invalid_catalog_key_returns_422(self, client: AsyncClient) -> None:
+        payload = {"name": "S", "sport_type": "strength", "steps": [self._strength_step(exercise_name="BENCH_DIPP")]}
+
+        response = await client.post("/api/v1/workouts", json=payload)
+
+        assert response.status_code == 422
+        assert "BENCH_DIP" in response.text  # suggestion offered
+
+    async def test_create_with_category_but_no_name_returns_422(self, client: AsyncClient) -> None:
+        step = self._strength_step()
+        del step["exercise_name"]
+
+        response = await client.post("/api/v1/workouts", json={"name": "S", "sport_type": "strength", "steps": [step]})
+
+        assert response.status_code == 422
+
+    async def test_create_with_invalid_key_nested_in_repeat_returns_422(self, client: AsyncClient) -> None:
+        repeat = {"type": "repeat", "repeat_count": 2, "steps": [self._strength_step(exercise_category="FOO")]}
+
+        response = await client.post("/api/v1/workouts", json={"name": "S", "sport_type": "strength", "steps": [repeat]})
+
+        assert response.status_code == 422
+
+    @pytest.mark.parametrize("reps", [0, -5, "-5", "ten", 2.5, True])
+    async def test_create_with_invalid_reps_returns_422(self, client: AsyncClient, reps: object) -> None:
+        payload = {"name": "S", "sport_type": "strength", "steps": [self._strength_step(reps=reps)]}
+
+        response = await client.post("/api/v1/workouts", json=payload)
+
+        assert response.status_code == 422
+
+    async def test_update_with_invalid_catalog_key_returns_422(
+        self, client: AsyncClient, session: AsyncSession
+    ) -> None:
+        template = WorkoutTemplate(name="S", sport_type="strength", user_id=1)
+        session.add(template)
+        await session.commit()
+
+        response = await client.put(
+            f"/api/v1/workouts/{template.id}",
+            json={"steps": [self._strength_step(exercise_category="FOO")]},
+        )
+
+        assert response.status_code == 422
+
+    async def test_update_with_unsupported_sport_type_returns_422(
+        self, client: AsyncClient, session: AsyncSession
+    ) -> None:
+        template = WorkoutTemplate(name="R", sport_type="running", user_id=1)
+        session.add(template)
+        await session.commit()
+
+        response = await client.put(f"/api/v1/workouts/{template.id}", json={"sport_type": "run"})
+
+        assert response.status_code == 422
+
