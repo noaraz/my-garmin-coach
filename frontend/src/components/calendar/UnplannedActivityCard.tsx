@@ -66,7 +66,7 @@ export function UnplannedActivityCard({ activity, onCardClick, compact }: Unplan
             color: 'var(--text-muted)',
             lineHeight: 1,
           }}>
-            {formatKm(activity.distance_m)}
+            {activity.distance_m > 0 ? formatKm(activity.distance_m) : ''}
           </span>
           {!compact && activity.avg_hr != null && (
             <span style={{

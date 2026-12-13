@@ -662,3 +662,81 @@ describe('WorkoutDetailUnplanned', () => {
     expect(panel).toBeInTheDocument()
   })
 })
+
+describe('WorkoutDetailPanel — strength workouts', () => {
+  const strengthTemplate: WorkoutTemplate = {
+    ...mockTemplate,
+    id: 11,
+    name: 'Strength A',
+    sport_type: 'strength',
+    description: 'Warmup 10m, 2x (Bench dips x10 + Rest)',
+    estimated_duration_sec: null,
+    estimated_distance_m: null,
+    steps: JSON.stringify([
+      { type: 'warmup', duration_type: 'time', duration_sec: 600, target_type: 'open', notes: 'Warmup 10m' },
+      {
+        type: 'repeat', repeat_count: 2, steps: [
+          {
+            type: 'interval', duration_type: 'reps', reps: 10, target_type: 'open',
+            notes: 'Bench dips x10', exercise_category: 'TRICEPS_EXTENSION', exercise_name: 'BENCH_DIP',
+          },
+          { type: 'rest', duration_type: 'lap_button', target_type: 'open', notes: 'Rest' },
+        ],
+      },
+      { type: 'interval', duration_type: 'reps', reps: 10, target_type: 'open', exercise_category: 'ROW', exercise_name: 'BENT_OVER_ROW_WITH_DUMBELL' },
+    ]),
+  }
+
+  const renderStrength = () =>
+    render(
+      <WorkoutDetailPanel
+        workout={{ ...mockWorkout, workout_template_id: 11 }}
+        template={strengthTemplate}
+        onClose={mockOnClose}
+        onReschedule={mockOnReschedule}
+        onRemove={mockOnRemove}
+        onUnpair={mockOnUnpair}
+        onUpdateNotes={mockOnUpdateNotes}
+        onNavigateToBuilder={mockOnNavigateToBuilder}
+      />
+    )
+
+  it('shows exercise labels instead of zones', () => {
+    renderStrength()
+    expect(screen.getByText('Warmup 10m')).toBeInTheDocument()
+    expect(screen.getByText('Bench dips x10')).toBeInTheDocument()
+    expect(screen.getByText('Rest')).toBeInTheDocument()
+    expect(screen.queryByText(/Zundefined/)).not.toBeInTheDocument()
+  })
+
+  it('shows a matched strength session as completed without distance or pace', () => {
+    const strengthActivity: GarminActivity = {
+      ...mockActivity,
+      activity_type: 'strength_training',
+      name: 'Strength',
+      duration_sec: 2700,
+      distance_m: 0,
+      avg_pace_sec_per_km: null,
+    }
+    render(
+      <WorkoutDetailPanel
+        workout={{ ...mockWorkout, workout_template_id: 11, completed: true, activity: strengthActivity, matched_activity_id: 100 }}
+        template={strengthTemplate}
+        onClose={mockOnClose}
+        onReschedule={mockOnReschedule}
+        onRemove={mockOnRemove}
+        onUnpair={mockOnUnpair}
+        onUpdateNotes={mockOnUpdateNotes}
+        onNavigateToBuilder={mockOnNavigateToBuilder}
+      />
+    )
+    expect(screen.getByText('COMPLETED')).toBeInTheDocument()
+    expect(screen.queryByText('OFF TARGET')).not.toBeInTheDocument()
+    expect(screen.queryByText('0.0 km')).not.toBeInTheDocument()
+  })
+
+  it('falls back to prettified catalog name and reps when no label', () => {
+    renderStrength()
+    expect(screen.getByText('Bent Over Row With Dumbell x10')).toBeInTheDocument()
+  })
+})

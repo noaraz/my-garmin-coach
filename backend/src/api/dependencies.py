@@ -15,7 +15,9 @@ async def get_session() -> AsyncGenerator[AsyncSession, None]:
         yield session
 
 
-def _noop_formatter(name: str, steps: list[Any]) -> dict[str, Any]:
+def _noop_formatter(
+    name: str, steps: list[Any], description: str = "", *, sport_type: str = "running"
+) -> dict[str, Any]:
     """No-op formatter used when no real Garmin client is configured."""
     return {"workoutName": name, "steps": steps}
 

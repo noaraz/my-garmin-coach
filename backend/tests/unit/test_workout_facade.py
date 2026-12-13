@@ -49,3 +49,26 @@ class TestWorkoutFacadeV2:
         result = facade.build_workout("Test Run", steps, "A test workout")
         assert isinstance(result, dict)
         assert result["workoutName"] == "Test Run"
+
+
+class TestWorkoutFacadeSportType:
+    """build_workout forwards the template sport type to the formatter."""
+
+    _STEPS = [{"step_type": "active", "end_condition": "reps", "end_condition_value": 10,
+               "target_type": "open"}]
+
+    def test_build_workout_defaults_to_running(self) -> None:
+        from src.garmin.workout_facade import WorkoutFacade
+
+        result = WorkoutFacade(auth_version="v2").build_workout("W", self._STEPS)
+
+        assert result["sportType"]["sportTypeKey"] == "running"
+
+    def test_build_workout_strength_sport(self) -> None:
+        from src.garmin.workout_facade import WorkoutFacade
+
+        for version in ("v1", "v2"):
+            result = WorkoutFacade(auth_version=version).build_workout(
+                "W", self._STEPS, "", sport_type="strength"
+            )
+            assert result["sportType"]["sportTypeKey"] == "strength_training"

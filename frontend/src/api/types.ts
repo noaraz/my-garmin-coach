@@ -138,12 +138,16 @@ export type StepType = 'warmup' | 'interval' | 'recovery' | 'cooldown'
 export interface WorkoutStep {
   id: string        // nanoid or crypto.randomUUID()
   type: StepType
-  duration_type: 'time' | 'distance'
+  // 'reps' / 'lap_button' come from strength CSV imports (the builder only creates time/distance)
+  duration_type: 'time' | 'distance' | 'reps' | 'lap_button'
   duration_sec?: number     // used when duration_type='time'
   distance_m?: number       // used when duration_type='distance'
+  reps?: number             // used when duration_type='reps'
   target_type: 'hr_zone' | 'pace_zone' | 'open'
   zone?: number             // 1-5
   notes?: string
+  exercise_category?: string  // Garmin exercise-catalog category (strength)
+  exercise_name?: string      // Garmin exercise-catalog name (strength)
 }
 
 export interface RepeatGroup {

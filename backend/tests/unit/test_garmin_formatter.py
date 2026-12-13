@@ -287,3 +287,61 @@ class TestWorkoutDescription:
         """Providing description does not change workoutName."""
         result = format_workout("My Workout", [self._step], workout_description="notes here")
         assert result["workoutName"] == "My Workout"
+
+
+_STRENGTH_STEP = {
+    "step_type": "active",
+    "end_condition": "reps",
+    "end_condition_value": 16,
+    "target_type": "open",
+    "description": "Single-leg RDL x8/side",
+    "exercise_category": "DEADLIFT",
+    "exercise_name": "SINGLE_LEG_ROMANIAN_DEADLIFT_WITH_DUMBBELL",
+}
+
+
+class TestSportType:
+    def test_format_workout_defaults_to_running(self) -> None:
+        result = format_workout("Run", [_STRENGTH_STEP])
+
+        assert result["sportType"]["sportTypeKey"] == "running"
+        assert result["workoutSegments"][0]["sportType"]["sportTypeKey"] == "running"
+
+    def test_format_workout_strength_uses_strength_training_sport(self) -> None:
+        result = format_workout("Strength A", [_STRENGTH_STEP], sport_type="strength")
+
+        expected = {"sportTypeId": 5, "sportTypeKey": "strength_training"}
+        assert result["sportType"] == expected
+        assert result["workoutSegments"][0]["sportType"] == expected
+
+    def test_format_workout_unknown_sport_raises(self) -> None:
+        with pytest.raises(FormatterError):
+            format_workout("X", [_STRENGTH_STEP], sport_type="curling")
+
+
+class TestStrengthStep:
+    def test_reps_end_condition_formats_reps_key(self) -> None:
+        result = format_step(_STRENGTH_STEP, step_order=1)
+
+        assert result["endCondition"] == {"conditionTypeId": 10, "conditionTypeKey": "reps"}
+        assert result["endConditionValue"] == 16
+
+    def test_exercise_keys_map_to_garmin_fields(self) -> None:
+        result = format_step(_STRENGTH_STEP, step_order=1)
+
+        assert result["category"] == "DEADLIFT"
+        assert result["exerciseName"] == "SINGLE_LEG_ROMANIAN_DEADLIFT_WITH_DUMBBELL"
+
+    def test_step_description_passed_through(self) -> None:
+        result = format_step(_STRENGTH_STEP, step_order=1)
+
+        assert result["description"] == "Single-leg RDL x8/side"
+
+    def test_step_without_exercise_or_description_omits_fields(self) -> None:
+        step = {"step_type": "rest", "end_condition": "lap_button", "target_type": "open"}
+
+        result = format_step(step, step_order=1)
+
+        assert "category" not in result
+        assert "exerciseName" not in result
+        assert "description" not in result

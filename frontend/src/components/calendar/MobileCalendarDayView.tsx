@@ -144,7 +144,7 @@ export function MobileCalendarDayView({
           // If matched activity, show its actual stats
           const act = workout.activity
           const actDuration = act?.duration_sec
-          const actDistance = act?.distance_m
+          const actDistance = act?.distance_m ? act.distance_m : null
           const actPace = act?.avg_pace_sec_per_km
 
           return (

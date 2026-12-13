@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from src.garmin.constants import END_CONDITIONS, SPORT_TYPE, STEP_TYPES, TARGET_TYPES
+from src.garmin.constants import END_CONDITIONS, SPORT_TYPES, STEP_TYPES, TARGET_TYPES
 from src.garmin.converters import pace_to_speed
 from src.garmin.exceptions import FormatterError
 
@@ -19,11 +19,13 @@ def format_step(step: dict[str, Any], step_order: int) -> dict[str, Any]:
     Args:
         step: Internal step dict with keys:
             - step_type: str — one of warmup/active/recovery/rest/cooldown/repeat
-            - end_condition: str — one of time/distance/lap_button (non-repeat)
+            - end_condition: str — one of time/distance/lap_button/reps (non-repeat)
             - end_condition_value: int | None
             - target_type: str — one of open/hr_zone/hr_range/pace_zone/pace_range
             - target_value_one: float | None
             - target_value_two: float | None
+            - description: str | None — per-step note shown on the watch
+            - exercise_category / exercise_name: Garmin exercise-catalog keys (strength)
             For repeat steps additionally:
             - repeat_count: int
             - steps: list[dict] — child steps
@@ -84,7 +86,7 @@ def _format_executable_step(
         target_value_one = float(raw_value_one)
         target_value_two = float(raw_value_two)
 
-    return {
+    result: dict[str, Any] = {
         "type": "ExecutableStepDTO",
         "stepOrder": step_order,
         "stepType": dict(step_type_info),
@@ -94,6 +96,13 @@ def _format_executable_step(
         "targetValueOne": target_value_one,
         "targetValueTwo": target_value_two,
     }
+    # Optional per-step fields: note shown on the watch, Garmin exercise-catalog keys.
+    if step.get("description"):
+        result["description"] = step["description"]
+    if step.get("exercise_category") and step.get("exercise_name"):
+        result["category"] = step["exercise_category"]
+        result["exerciseName"] = step["exercise_name"]
+    return result
 
 
 def _format_repeat_group(
@@ -123,6 +132,7 @@ def format_workout(
     workout_name: str,
     steps: list[dict[str, Any]],
     workout_description: str = "",
+    sport_type: str = "running",
 ) -> dict[str, Any]:
     """Format a complete workout into Garmin Connect's JSON structure.
 
@@ -130,15 +140,21 @@ def format_workout(
         workout_name:        Display name of the workout.
         steps:               Ordered list of internal step dicts (see format_step).
         workout_description: Optional notes/description shown in Garmin Connect.
+        sport_type:          WorkoutTemplate.sport_type — a key of SPORT_TYPES.
 
     Returns:
         A dict matching the Garmin Workout JSON schema ready for the API.
 
     Raises:
-        FormatterError: if steps is empty.
+        FormatterError: if steps is empty or sport_type is unknown.
     """
     if not steps:
         raise FormatterError("Workout must have at least one step.")
+    if sport_type not in SPORT_TYPES:
+        raise FormatterError(
+            f"Unknown sport type: {sport_type!r}. Valid types: {list(SPORT_TYPES.keys())}"
+        )
+    sport = SPORT_TYPES[sport_type]
 
     formatted_steps = [
         format_step(step, step_order)
@@ -148,11 +164,11 @@ def format_workout(
     return {
         "workoutName": workout_name,
         "description": workout_description,
-        "sportType": dict(SPORT_TYPE),
+        "sportType": dict(sport),
         "workoutSegments": [
             {
                 "segmentOrder": 1,
-                "sportType": dict(SPORT_TYPE),
+                "sportType": dict(sport),
                 "workoutSteps": formatted_steps,
             }
         ],

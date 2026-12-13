@@ -205,6 +205,14 @@ class TestHRZonesAPI:
         # resolved_steps should be populated and sync_status updated to "modified"
         assert updated.resolved_steps is not None
         assert updated.sync_status == "modified"
+        # Stored steps must be accepted by the Garmin formatter
+        from src.garmin.formatter import format_workout
+
+        resolved = json.loads(updated.resolved_steps)
+        assert resolved[0]["step_type"] == "active"
+        assert resolved[0]["target_type"] == "hr_zone"
+        assert resolved[0]["target_value_one"] > 0
+        format_workout("Tempo", resolved)
 
 
 class TestZoneRepository:

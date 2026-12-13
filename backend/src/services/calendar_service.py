@@ -58,7 +58,10 @@ def _builder_steps_to_formatter(
         duration_type = step.get("duration_type")
         has_distance = step.get("distance_m") or step.get("duration_distance_m") or step.get("duration_m")
 
-        if duration_type == "distance" or (duration_type is None and has_distance):
+        if duration_type == "reps" and step.get("reps"):
+            end_condition = "reps"
+            end_condition_value = step.get("reps")
+        elif duration_type == "distance" or (duration_type is None and has_distance):
             end_condition = "distance"
             end_condition_value = (
                 step.get("distance_m")
@@ -94,14 +97,21 @@ def _builder_steps_to_formatter(
         else:
             target_type = "open"
 
-        result.append({
+        formatted: dict = {
             "step_type": step_type,
             "end_condition": end_condition,
             "end_condition_value": end_condition_value,
             "target_type": target_type,
             "target_value_one": target_value_one,
             "target_value_two": target_value_two,
-        })
+        }
+        # Per-step note (shown on the watch) and Garmin exercise-catalog keys.
+        if step.get("notes"):
+            formatted["description"] = step["notes"]
+        if step.get("exercise_category") and step.get("exercise_name"):
+            formatted["exercise_category"] = step["exercise_category"]
+            formatted["exercise_name"] = step["exercise_name"]
+        result.append(formatted)
     return result
 
 
@@ -194,10 +204,20 @@ class CalendarService:
                 plan = await session.get(TrainingPlan, scheduled.training_plan_id)
                 if plan and plan.parsed_workouts:
                     pws = json.loads(plan.parsed_workouts)
-                    for pw in pws:
-                        if pw.get("date") == old_date_str:
-                            pw["date"] = str(new_date)
-                            break
+                    # Several workouts can share a date — move only the entry for this
+                    # workout's template (falls back to the first entry on that date).
+                    template = (
+                        await session.get(WorkoutTemplate, scheduled.workout_template_id)
+                        if scheduled.workout_template_id is not None
+                        else None
+                    )
+                    on_day = [pw for pw in pws if pw.get("date") == old_date_str]
+                    entry = next(
+                        (pw for pw in on_day if template and pw.get("name") == template.name),
+                        on_day[0] if on_day else None,
+                    )
+                    if entry is not None:
+                        entry["date"] = str(new_date)
                     plan.parsed_workouts = json.dumps(pws)
                     session.add(plan)
         if notes is not None:

@@ -392,6 +392,7 @@ async def _sync_and_persist(
 
     workout_name = template.name if template else ""
     workout_description = (template.description or "") if template else ""
+    sport_type = (template.sport_type or "running") if template else "running"
 
     # Dedup: if we don't have a garmin_workout_id but a matching workout exists
     # on Garmin, link it so the delete+push cycle replaces it cleanly.
@@ -446,6 +447,7 @@ async def _sync_and_persist(
             workout_name=workout_name,
             workout_description=workout_description,
             date=str(workout.date),
+            sport_type=sport_type,
         )
         workout.garmin_workout_id = garmin_id
         workout.sync_status = "synced"

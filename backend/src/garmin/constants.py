@@ -15,6 +15,7 @@ END_CONDITIONS: dict[str, dict[str, int | str]] = {
     "time": {"conditionTypeId": 2, "conditionTypeKey": "time"},
     "distance": {"conditionTypeId": 3, "conditionTypeKey": "distance"},
     "lap_button": {"conditionTypeId": 1, "conditionTypeKey": "lap.button"},
+    "reps": {"conditionTypeId": 10, "conditionTypeKey": "reps"},
 }
 
 TARGET_TYPES: dict[str, dict[str, int | str]] = {
@@ -26,3 +27,9 @@ TARGET_TYPES: dict[str, dict[str, int | str]] = {
 }
 
 SPORT_TYPE: dict[str, int | str] = {"sportTypeId": 1, "sportTypeKey": "running"}
+
+# Maps WorkoutTemplate.sport_type → Garmin sportType.
+SPORT_TYPES: dict[str, dict[str, int | str]] = {
+    "running": SPORT_TYPE,
+    "strength": {"sportTypeId": 5, "sportTypeKey": "strength_training"},
+}

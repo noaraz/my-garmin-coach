@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import logging
+from dataclasses import dataclass, field
 from datetime import date as date_type, datetime, timedelta, timezone
 from typing import Any, Literal
 
@@ -19,7 +20,8 @@ from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from src.db.models import ScheduledWorkout, TrainingPlan, WorkoutTemplate
-from src.services.plan_step_parser import StepParseError, parse_steps_spec
+from src.garmin.constants import SPORT_TYPES
+from src.services.plan_step_parser import StepParseError, parse_steps_spec, parse_strength_spec
 from src.services.workout_description import generate_description_from_steps
 
 logger = logging.getLogger(__name__)
@@ -101,64 +103,122 @@ def _normalize_steps(steps_str: str | None) -> str:
         return steps_str
 
 
+# Plan entries are identified by (date, name): any number of workouts per day, any sport.
+EntryKey = tuple[str, str]
+
+
+@dataclass
+class _Entry:
+    """One plan entry (or existing ScheduledWorkout) for per-date matching."""
+
+    date: str
+    name: str
+    steps_spec: str | None
+    ref: Any = None  # caller payload (ParsedWorkout / dict / ScheduledWorkout)
+
+    @property
+    def key(self) -> EntryKey:
+        return (self.date, self.name)
+
+
+@dataclass
+class _Match:
+    unchanged: list[tuple[_Entry, _Entry]] = field(default_factory=list)  # (active, incoming)
+    changed: list[tuple[_Entry, _Entry]] = field(default_factory=list)    # (active, incoming)
+    added: list[_Entry] = field(default_factory=list)                     # incoming
+    removed: list[_Entry] = field(default_factory=list)                   # active
+
+
+def _match_entries(active: list[_Entry], incoming: list[_Entry]) -> _Match:
+    """Match active vs incoming entries per date (pure).
+
+    Within each date:
+    1. same name + same steps_spec → unchanged
+    2. same name, different steps  → changed
+    3. remaining entries paired in order → changed (e.g. a renamed single workout)
+    4. leftover incoming → added; leftover active → removed
+    """
+    result = _Match()
+    dates = sorted({e.date for e in active} | {e.date for e in incoming})
+    for day in dates:
+        act = [e for e in active if e.date == day]
+        inc = [e for e in incoming if e.date == day]
+
+        for match_steps in (True, False):
+            remaining: list[_Entry] = []
+            for i in inc:
+                hit = next(
+                    (a for a in act
+                     if a.name == i.name and (not match_steps or a.steps_spec == i.steps_spec)),
+                    None,
+                )
+                if hit is None:
+                    remaining.append(i)
+                    continue
+                act.remove(hit)
+                (result.unchanged if match_steps else result.changed).append((hit, i))
+            inc = remaining
+
+        for a, i in zip(act, inc):
+            result.changed.append((a, i))
+        result.added.extend(inc[len(act):])
+        result.removed.extend(act[len(inc):])
+    return result
+
+
 def _compute_diff(
     incoming: list[ParsedWorkout],
     active_parsed: list[dict],
-    completed_dates: set[str] | None = None,
+    completed_keys: set[EntryKey] | None = None,
     reference_date: date_type | None = None,
 ) -> DiffResult:
     """Compute added/removed/changed/unchanged/completed_locked/past_locked vs the active plan.
 
-    Priority: completed_locked takes precedence over past_locked — a workout that is both
-    past-dated and has a matched activity is classified as completed_locked.
+    Entries are keyed by (date, name) — several workouts may share a date.
+    completed_locked takes precedence over past_locked.
 
     reference_date: the cutoff for "past" (defaults to UTC today). Inject in tests for
     deterministic results.
     """
-    completed_dates = completed_dates or set()
-    active_by_date = {w["date"]: w for w in active_parsed}
-    incoming_by_date = {w.date: w for w in incoming}
+    completed_keys = completed_keys or set()
     today = reference_date or datetime.now(timezone.utc).date()
 
-    added: list[WorkoutDiff] = []
+    completed_locked = [
+        WorkoutDiff(date=w.date, name=w.name)
+        for w in incoming if (w.date, w.name) in completed_keys
+    ]
+    match = _match_entries(
+        [
+            _Entry(w["date"], w.get("name", ""), w.get("steps_spec"))
+            for w in active_parsed
+            if (w["date"], w.get("name", "")) not in completed_keys
+        ],
+        [
+            _Entry(w.date, w.name, w.steps_spec)
+            for w in incoming if (w.date, w.name) not in completed_keys
+        ],
+    )
+
     removed: list[WorkoutDiff] = []
-    changed: list[WorkoutDiff] = []
-    unchanged: list[WorkoutDiff] = []
-    completed_locked: list[WorkoutDiff] = []
     past_locked: list[WorkoutDiff] = []
-
-    for date_str, workout in incoming_by_date.items():
-        if date_str in completed_dates:
-            completed_locked.append(WorkoutDiff(date=date_str, name=workout.name))
-        elif date_str not in active_by_date:
-            added.append(WorkoutDiff(date=date_str, name=workout.name))
-        else:
-            active = active_by_date[date_str]
-            same_name = active.get("name") == workout.name
-            same_steps = active.get("steps_spec") == workout.steps_spec
-            if same_name and same_steps:
-                unchanged.append(WorkoutDiff(date=date_str, name=workout.name))
-            else:
-                changed.append(WorkoutDiff(
-                    date=date_str,
-                    name=workout.name,
-                    old_name=active.get("name"),
-                    old_steps_spec=active.get("steps_spec"),
-                    new_steps_spec=workout.steps_spec,
-                ))
-
-    for date_str, active in active_by_date.items():
-        if date_str not in incoming_by_date and date_str not in completed_dates:
-            if date_type.fromisoformat(date_str) <= today:
-                past_locked.append(WorkoutDiff(date=date_str, name=active.get("name", "")))
-            else:
-                removed.append(WorkoutDiff(date=date_str, name=active.get("name", "")))
+    for a in match.removed:
+        target = past_locked if date_type.fromisoformat(a.date) <= today else removed
+        target.append(WorkoutDiff(date=a.date, name=a.name))
 
     return DiffResult(
-        added=added,
+        added=[WorkoutDiff(date=i.date, name=i.name) for i in match.added],
         removed=removed,
-        changed=changed,
-        unchanged=unchanged,
+        changed=[
+            WorkoutDiff(
+                date=i.date,
+                name=i.name,
+                old_name=a.name,
+                old_steps_spec=a.steps_spec,
+                new_steps_spec=i.steps_spec,
+            )
+            for a, i in match.changed
+        ],
+        unchanged=[WorkoutDiff(date=i.date, name=i.name) for _, i in match.unchanged],
         completed_locked=completed_locked,
         past_locked=past_locked,
     )
@@ -168,15 +228,15 @@ def _compute_diff(
 # Service functions
 # ---------------------------------------------------------------------------
 
-async def _get_completed_dates(
+async def _get_completed_keys(
     session: AsyncSession,
     plan_id: int,
     active_parsed: list[dict],
-) -> set[str]:
-    """Return dates that should be treated as completed in _compute_diff / commit_plan.
+) -> set[EntryKey]:
+    """Return (date, name) keys treated as completed in _compute_diff / commit_plan.
 
-    Includes the actual DB date of each paired SW AND the original plan-entry date
-    for workouts that were rescheduled after import (matched by template name).
+    Includes the actual DB date of each paired SW AND the original plan-entry key
+    for workouts that were rescheduled after import (matched by name + steps JSON).
     """
     result = await session.exec(
         select(ScheduledWorkout.date, WorkoutTemplate.name, WorkoutTemplate.steps)
@@ -188,9 +248,9 @@ async def _get_completed_dates(
         )
     )
     rows = result.all()
-    completed_dates = {str(sw_date) for sw_date, _, _ in rows}
+    completed = {(str(sw_date), name) for sw_date, name, _ in rows}
 
-    # Also add the plan-entry date for any paired SW that was rescheduled.
+    # Also add the plan-entry key for any paired SW that was rescheduled.
     # Match by (name, steps_json) — not name alone — to avoid false positives
     # when a plan has two workouts with the same name but different steps.
     paired_name_steps = {(name, steps or "") for _, name, steps in rows}
@@ -198,12 +258,10 @@ async def _get_completed_dates(
         pw_steps_json = (
             json.dumps(pw.get("steps"), sort_keys=True) if pw.get("steps") else ""
         )
-        if (pw.get("name"), pw_steps_json) in paired_name_steps:
-            plan_date = pw.get("date")
-            if plan_date:
-                completed_dates.add(plan_date)
+        if (pw.get("name"), pw_steps_json) in paired_name_steps and pw.get("date"):
+            completed.add((pw["date"], pw.get("name", "")))
 
-    return completed_dates
+    return completed
 
 
 async def get_active_plan(session: AsyncSession, user_id: int) -> TrainingPlan | None:
@@ -258,6 +316,7 @@ async def validate_plan(
     rows: list[ValidateRow] = []
     parsed_list: list[ParsedWorkout] = []
     all_valid = True
+    seen_keys: set[EntryKey] = set()
 
     for i, w in enumerate(workouts):
         date_str = str(w.get("date", "")).strip()
@@ -279,8 +338,34 @@ async def validate_plan(
             all_valid = False
             continue
 
+        row_error: str | None = None
+        if sport_type not in SPORT_TYPES:
+            row_error = (
+                f"Unsupported sport_type '{sport_type}'. "
+                f"Supported: {', '.join(SPORT_TYPES)}"
+            )
+        elif (date_str, name) in seen_keys:
+            row_error = (
+                f"Two workouts named '{name}' on {date_str} — give them distinct names "
+                "(e.g. 'Easy AM' / 'Easy PM')"
+            )
+        seen_keys.add((date_str, name))
+        if row_error:
+            rows.append(ValidateRow(
+                row=i + 1,
+                date=date_str,
+                name=name,
+                steps_spec=steps_spec,
+                sport_type=sport_type,
+                valid=False,
+                error=row_error,
+            ))
+            all_valid = False
+            continue
+
+        parse = parse_strength_spec if sport_type == "strength" else parse_steps_spec
         try:
-            parsed_steps = parse_steps_spec(steps_spec)
+            parsed_steps = parse(steps_spec)
             pw = ParsedWorkout(
                 date=date_str,
                 name=name,
@@ -335,8 +420,8 @@ async def validate_plan(
     active = await get_active_plan(session, user_id)
     if active and active.parsed_workouts:
         active_parsed = json.loads(active.parsed_workouts)
-        completed_dates = await _get_completed_dates(session, active.id, active_parsed)
-        diff = _compute_diff(parsed_list, active_parsed, completed_dates)
+        completed_keys = await _get_completed_keys(session, active.id, active_parsed)
+        diff = _compute_diff(parsed_list, active_parsed, completed_keys)
 
     # Determine start_date from the earliest workout date
     from datetime import date as date_type
@@ -375,6 +460,8 @@ async def commit_plan(
 ) -> CommitResult:
     """Commit a draft plan with smart merge.
 
+    Entries are matched per date by (date, name) — any number of workouts per day.
+
     - Unchanged workouts (same date, name, steps_spec): kept as-is.
     - Completed workouts (matched_activity_id IS NOT NULL): never touched.
     - Past workouts (date < today, not in incoming, not completed): re-associated to new plan.
@@ -399,12 +486,17 @@ async def commit_plan(
     active = await get_active_plan(session, user_id)
 
     # -----------------------------------------------------------------------
-    # Smart merge setup: batch-load existing SWs and their templates
+    # Smart merge setup: batch-load existing SWs, user templates, completed keys
     # -----------------------------------------------------------------------
-    sw_by_date: dict[str, ScheduledWorkout] = {}
-    active_steps_by_date: dict[str, str] = {}
-    active_name_by_date: dict[str, str] = {}
-    completed_dates: set[str] = set()
+    all_sws: list[ScheduledWorkout] = []
+    template_name_by_id: dict[int, str] = {}
+    active_steps_by_key: dict[EntryKey, str] = {}
+    completed_keys: set[EntryKey] = set()
+
+    templates_result = await session.exec(
+        select(WorkoutTemplate).where(WorkoutTemplate.user_id == user_id)
+    )
+    user_templates = list(templates_result.all())
 
     if active is not None:
         # Batch 1: all scheduled workouts for active plan — single query
@@ -413,69 +505,63 @@ async def commit_plan(
                 ScheduledWorkout.training_plan_id == active.id
             )
         )
-        all_sws = sw_result.all()
-        sw_by_date = {str(sw.date): sw for sw in all_sws}
+        all_sws = list(sw_result.all())
+        template_name_by_id = {t.id: t.name for t in user_templates if t.id is not None}
 
-        # Completed dates: paired SWs by DB date + plan-entry dates for rescheduled SWs
-        active_parsed_for_completed: list[dict] = json.loads(active.parsed_workouts or "[]")
-        completed_dates = await _get_completed_dates(session, active.id, active_parsed_for_completed)
-
-        # Parse the active plan's steps_spec for comparison
-        if active.parsed_workouts:
-            for pw_dict in json.loads(active.parsed_workouts):
-                d = pw_dict.get("date", "")
-                active_steps_by_date[d] = pw_dict.get("steps_spec", "")
-                active_name_by_date[d] = pw_dict.get("name", "")
+        active_parsed: list[dict] = json.loads(active.parsed_workouts or "[]")
+        completed_keys = await _get_completed_keys(session, active.id, active_parsed)
+        for pw_dict in active_parsed:
+            key = (pw_dict.get("date", ""), pw_dict.get("name", ""))
+            active_steps_by_key[key] = pw_dict.get("steps_spec", "")
 
         active.status = "superseded"
         active.updated_at = _now()
         session.add(active)
 
     # -----------------------------------------------------------------------
-    # Classify each incoming workout
+    # Classify: existing SWs vs incoming entries, matched per date by (date, name)
     # -----------------------------------------------------------------------
     ids_to_delete: list[int] = []
     kept_sw_ids: list[int] = []
     garmin_ids_to_delete: list[str] = []
     sws_to_create: list[dict] = []
-    incoming_dates: set[str] = set()
 
-    for pw_dict in parsed_workouts:
-        pw = ParsedWorkout(**pw_dict)
-        incoming_dates.add(pw.date)
-        existing_sw = sw_by_date.get(pw.date)
+    def _sw_entry(sw: ScheduledWorkout) -> _Entry:
+        name = template_name_by_id.get(sw.workout_template_id or -1, "")
+        key = (str(sw.date), name)
+        return _Entry(key[0], name, active_steps_by_key.get(key), ref=sw)
 
-        if existing_sw is not None:
-            # Completed — never touch content, but re-associate to new plan
-            if pw.date in completed_dates:
-                kept_sw_ids.append(existing_sw.id)  # type: ignore[arg-type]
-                continue
+    def _drop(sw: ScheduledWorkout) -> None:
+        ids_to_delete.append(sw.id)  # type: ignore[arg-type]
+        if sw.garmin_workout_id:
+            garmin_ids_to_delete.append(sw.garmin_workout_id)
 
-            # Compare using active plan's stored steps_spec (source of truth)
-            same_name = active_name_by_date.get(pw.date) == pw.name
-            same_steps = active_steps_by_date.get(pw.date) == pw.steps_spec
-            if same_name and same_steps:
-                kept_sw_ids.append(existing_sw.id)  # type: ignore[arg-type]
-                continue  # unchanged — keep existing row, re-associate below
+    sw_entries = [_sw_entry(sw) for sw in all_sws]
+    # Completed — never touch content, but re-associate to new plan
+    kept_sw_ids.extend(e.ref.id for e in sw_entries if e.key in completed_keys)
+    incoming_entries = [
+        _Entry(pw_dict["date"], pw_dict["name"], pw_dict.get("steps_spec"), ref=pw_dict)
+        for pw_dict in parsed_workouts
+        if (pw_dict["date"], pw_dict["name"]) not in completed_keys
+    ]
+    match = _match_entries(
+        [e for e in sw_entries if e.key not in completed_keys], incoming_entries
+    )
 
-            # Changed: queue old SW for deletion, queue new SW for creation
-            ids_to_delete.append(existing_sw.id)  # type: ignore[arg-type]
-            if existing_sw.garmin_workout_id:
-                garmin_ids_to_delete.append(existing_sw.garmin_workout_id)
+    for existing, _ in match.unchanged:
+        kept_sw_ids.append(existing.ref.id)  # unchanged — keep row, re-associate below
+    for existing, new in match.changed:
+        _drop(existing.ref)
+        sws_to_create.append(new.ref)
+    sws_to_create.extend(e.ref for e in match.added)
 
-        sws_to_create.append(pw_dict)
-
-    # Removed: in active plan, not in incoming, not completed
-    # Past workouts (date < today) are re-associated instead of deleted
+    # Removed: past workouts (date <= today) are re-associated instead of deleted
     today = reference_date or datetime.now(timezone.utc).date()
-    for date_str, sw in sw_by_date.items():
-        if date_str not in incoming_dates and date_str not in completed_dates:
-            if date_type.fromisoformat(date_str) <= today:
-                kept_sw_ids.append(sw.id)  # type: ignore[arg-type]
-            else:
-                ids_to_delete.append(sw.id)  # type: ignore[arg-type]
-                if sw.garmin_workout_id:
-                    garmin_ids_to_delete.append(sw.garmin_workout_id)
+    for existing in match.removed:
+        if date_type.fromisoformat(existing.date) <= today:
+            kept_sw_ids.append(existing.ref.id)
+        else:
+            _drop(existing.ref)
 
     # -----------------------------------------------------------------------
     # Garmin cleanup (must happen before DB delete — one API call per workout)
@@ -521,11 +607,8 @@ async def commit_plan(
     # -----------------------------------------------------------------------
     # Batch-load/create templates; batch-add new SWs
     # -----------------------------------------------------------------------
-    templates_result = await session.exec(
-        select(WorkoutTemplate).where(WorkoutTemplate.user_id == user_id)
-    )
     existing_templates: dict[tuple[str, str], WorkoutTemplate] = {
-        (t.name, _normalize_steps(t.steps)): t for t in templates_result.all()
+        (t.name, _normalize_steps(t.steps)): t for t in user_templates
     }
 
     now = _now()
@@ -546,7 +629,7 @@ async def commit_plan(
             template = WorkoutTemplate(
                 user_id=user_id,
                 name=pw.name,
-                description=generate_description_from_steps(steps_json),
+                description=generate_description_from_steps(steps_json, pw.sport_type),
                 sport_type=pw.sport_type,
                 steps=steps_json,
                 created_at=now,
@@ -574,7 +657,7 @@ async def commit_plan(
         new_sw_count += 1
 
     # Total = kept (unchanged + completed_locked + past_locked) + newly created
-    kept_count = len(sw_by_date) - len(ids_to_delete)
+    kept_count = len(all_sws) - len(ids_to_delete)
     total_workout_count = max(0, kept_count) + new_sw_count
 
     plan.status = "active"

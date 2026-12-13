@@ -33,6 +33,20 @@ const COLORS: Record<ComplianceLevel, string> = {
   missed: 'var(--text-muted)',
 }
 
+/**
+ * Planned metrics to compare an activity against. Strength sessions have no
+ * meaningful planned duration (rep / lap-button steps), so they report none and
+ * a matched activity reads as "completed" rather than off target.
+ */
+export function plannedMetricsFor(
+  sportType: string | null | undefined,
+  durationSec: number | null,
+  distanceM: number | null,
+): PlannedMetrics {
+  if (sportType === 'strength') return { duration_sec: null, distance_m: null }
+  return { duration_sec: durationSec, distance_m: distanceM }
+}
+
 function isUsable(val: number | null): val is number {
   return val != null && val > 0
 }

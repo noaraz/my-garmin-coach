@@ -267,6 +267,40 @@ class TestSyncOrchestrator:
             "garmin-orch-1", "2026-03-10"
         )
 
+    async def test_sync_workout_passes_sport_type_to_formatter(
+        self, mock_garmin_client: MagicMock
+    ) -> None:
+        # Arrange
+        mock_sync_service = MagicMock()
+        mock_sync_service.push_workout = AsyncMock(return_value="g-1")
+        mock_formatter = MagicMock(return_value={})
+        orchestrator = SyncOrchestrator(
+            sync_service=mock_sync_service, formatter=mock_formatter, resolver=MagicMock()
+        )
+
+        # Act
+        await orchestrator.sync_workout(
+            resolved_steps=[], workout_name="Strength A", date="2026-12-13",
+            sport_type="strength",
+        )
+
+        # Assert
+        assert mock_formatter.call_args.kwargs["sport_type"] == "strength"
+
+    async def test_sync_workout_sport_type_defaults_to_running(
+        self, mock_garmin_client: MagicMock
+    ) -> None:
+        mock_sync_service = MagicMock()
+        mock_sync_service.push_workout = AsyncMock(return_value="g-1")
+        mock_formatter = MagicMock(return_value={})
+        orchestrator = SyncOrchestrator(
+            sync_service=mock_sync_service, formatter=mock_formatter, resolver=MagicMock()
+        )
+
+        await orchestrator.sync_workout(resolved_steps=[], workout_name="Run", date="2026-12-13")
+
+        assert mock_formatter.call_args.kwargs["sport_type"] == "running"
+
     async def test_resync_all_returns_synced_and_failed_counts(
         self, mock_garmin_client: MagicMock
     ) -> None:

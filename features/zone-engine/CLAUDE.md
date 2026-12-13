@@ -51,3 +51,13 @@ Zone 5 (Interval):  104-115%
 - **Pace direction**: Slower pace = HIGHER sec/km. Zone 1 (recovery) has
   higher sec/km than Zone 5 (interval). Don't confuse lower/upper.
 - **Pace formatting**: 270 sec/km → "4:30". Use `divmod(seconds, 60)`.
+
+## Zone Recalc → `resolved_steps` (added 2026-12-10)
+
+`ZoneService._cascade_re_resolve` re-resolves incomplete workouts after a zone change using
+`calendar_service.resolve_builder_steps()` — the same formatter-ready translation `schedule()` uses
+(`step_type`, `end_condition`, `target_value_one/two`). Do NOT store `workout_resolver.resolve_workout()`
+output there: its `ResolvedStep` shape (`type`, `target_zone`) makes the Garmin formatter fail
+(builder templates silently became `[]`; resolver-format templates raised `KeyError: 'step_type'`).
+Tests assert the stored JSON round-trips through `format_workout()`.
+

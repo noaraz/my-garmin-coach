@@ -30,7 +30,7 @@ const features = [
   { icon: '📅', title: 'Calendar', description: 'Schedule workouts, track compliance' },
   { icon: '🔨', title: 'Builder', description: 'Create structured, zone-based workouts' },
   { icon: '📚', title: 'Library', description: 'Browse and reuse saved workout templates' },
-  { icon: '🤖', title: 'Plan Coach', description: 'Import or AI-generate multi-week training plans' },
+  { icon: '🤖', title: 'Plan Coach', description: 'Import or AI-generate multi-week training plans — runs and strength (sport_type=strength rows sync to Garmin as Strength workouts)' },
 ]
 
 const sectionLabelStyle: CSSProperties = {

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { computeCompliance } from './compliance'
+import { computeCompliance, plannedMetricsFor } from './compliance'
 
 describe('computeCompliance', () => {
   it('returns on_target when actual within 20% of planned duration', () => {
@@ -112,5 +112,17 @@ describe('computeCompliance', () => {
     )
     expect(result.metric).toBe('duration')
     expect(result.level).toBe('on_target')
+  })
+})
+
+describe('plannedMetricsFor', () => {
+  it('keeps planned duration and distance for running', () => {
+    expect(plannedMetricsFor('running', 1800, 5000)).toEqual({ duration_sec: 1800, distance_m: 5000 })
+  })
+
+  it('drops planned metrics for strength so a session reads as completed', () => {
+    const planned = plannedMetricsFor('strength', 600, null)
+    expect(planned).toEqual({ duration_sec: null, distance_m: null })
+    expect(computeCompliance(planned, { duration_sec: 2700, distance_m: 0 }).level).toBe('completed_no_plan')
   })
 })
