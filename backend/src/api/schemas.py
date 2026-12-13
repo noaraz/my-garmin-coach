@@ -4,7 +4,10 @@ import datetime as dt
 from datetime import date, datetime
 from typing import Any, Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
+
+from src.garmin import exercise_catalog
+from src.garmin.constants import SPORT_TYPES
 
 
 # ── Profile schemas ────────────────────────────────────────────────────────────
@@ -74,6 +77,37 @@ class PaceZoneRead(BaseModel):
 
 # ── Workout Template schemas ───────────────────────────────────────────────────
 
+def _validate_sport_type(value: str | None) -> str | None:
+    if value is not None and value not in SPORT_TYPES:
+        raise ValueError(f"Unsupported sport_type {value!r}; expected one of {sorted(SPORT_TYPES)}")
+    return value
+
+
+def _validate_strength_fields(steps: list[Any] | None) -> list[Any] | None:
+    """Apply the CSV importer's strength rules to builder/API steps (recursing into repeats).
+
+    Garmin silently drops invalid category/exerciseName pairs, and a bad reps value
+    fails the push — so reject them here with a 422 instead.
+    """
+    for step in steps or []:
+        if not isinstance(step, dict):
+            continue
+        if "reps" in step:
+            reps = step["reps"]
+            if isinstance(reps, bool) or not isinstance(reps, int) or reps < 1:
+                raise ValueError(f"reps must be a positive integer, got {reps!r}")
+        category, name = step.get("exercise_category"), step.get("exercise_name")
+        if category is not None or name is not None:
+            if not (isinstance(category, str) and isinstance(name, str)):
+                raise ValueError("exercise_category and exercise_name must be set together")
+            if not exercise_catalog.is_valid(category, name):
+                hints = exercise_catalog.suggest(f"{category}/{name}")
+                hint = f" Did you mean: {', '.join(hints)}?" if hints else ""
+                raise ValueError(f"Unknown Garmin exercise {category}/{name}.{hint}")
+        _validate_strength_fields(step.get("steps"))
+    return steps
+
+
 class WorkoutTemplateCreate(BaseModel):
     name: str
     description: Optional[str] = None
@@ -81,12 +115,18 @@ class WorkoutTemplateCreate(BaseModel):
     tags: Optional[list[str]] = None
     steps: Optional[list[Any]] = None
 
+    _check_sport = field_validator("sport_type")(_validate_sport_type)
+    _check_steps = field_validator("steps")(_validate_strength_fields)
+
 
 class WorkoutTemplateUpdate(BaseModel):
     name: Optional[str] = None
     sport_type: Optional[str] = None
     tags: Optional[list[str]] = None
     steps: Optional[list[Any]] = None
+
+    _check_sport = field_validator("sport_type")(_validate_sport_type)
+    _check_steps = field_validator("steps")(_validate_strength_fields)
 
 
 class WorkoutTemplateRead(BaseModel):

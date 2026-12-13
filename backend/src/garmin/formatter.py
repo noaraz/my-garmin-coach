@@ -146,15 +146,15 @@ def format_workout(
         A dict matching the Garmin Workout JSON schema ready for the API.
 
     Raises:
-        FormatterError: if steps is empty or sport_type is unknown.
+        FormatterError: if steps is empty.
+
+    Unsupported sport types (legacy templates saved before the API validated
+    ``sport_type``) fall back to running — the pre-strength behaviour — so they
+    keep syncing instead of failing on every Sync All.
     """
     if not steps:
         raise FormatterError("Workout must have at least one step.")
-    if sport_type not in SPORT_TYPES:
-        raise FormatterError(
-            f"Unknown sport type: {sport_type!r}. Valid types: {list(SPORT_TYPES.keys())}"
-        )
-    sport = SPORT_TYPES[sport_type]
+    sport = SPORT_TYPES.get(sport_type, SPORT_TYPES["running"])
 
     formatted_steps = [
         format_step(step, step_order)
