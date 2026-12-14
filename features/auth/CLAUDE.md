@@ -296,6 +296,7 @@ Design spec: `docs/superpowers/specs/2026-03-29-refresh-token-rotation-design.md
 - **`session.flush()` not `session.commit()` in `google_auth`** — flush gets `user.id` within the transaction; router does the single terminal commit
 - **`logout` is async** — must call `POST /auth/logout` to revoke DB record; all callers must `await logout()`
 - **Theft detection**: reused revoked token → revoke ALL sessions for that user + log warning
+- **Reuse grace window (added 2026-12-14)**: rotation sets `RefreshToken.replaced_at`. A rotated token reused within `REFRESH_REUSE_GRACE_SECONDS` (30s) gets a fresh token instead of revoke-all — covers two tabs refreshing at once and proxy replays. Logout-revoked tokens have `replaced_at = NULL` and never qualify. Background: the Cloudflare Worker used to replay `POST /auth/refresh` on Render after the Mini PC had already rotated the token (2.5s timeout / stale version), which tripped theft detection and forced a Google login on nearly every visit.
 - **Singleton `_refreshPromise`** — prevents concurrent 401s from each independently calling `/auth/refresh`. Second call sends the already-rotated (revoked) token → theft detection → all sessions nuked. `if (_refreshPromise) return _refreshPromise` before creating the promise.
 
 ### Theft detection cases in `/auth/refresh`
