@@ -583,6 +583,18 @@ class TestRefreshTokenRotation:
         ).first()
         assert record1.revoked is True
 
+        # Age the rotation past the reuse grace window so this is real theft,
+        # not a two-tabs race
+        from datetime import datetime, timedelta, timezone
+
+        from src.auth.service import REFRESH_REUSE_GRACE_SECONDS
+
+        record1.replaced_at = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(
+            seconds=REFRESH_REUSE_GRACE_SECONDS + 5
+        )
+        auth_session.add(record1)
+        await auth_session.commit()
+
         # Act — try to use the already-revoked token1 (theft scenario)
         resp = await auth_client.post(
             "/api/v1/auth/refresh",
@@ -606,6 +618,27 @@ class TestRefreshTokenRotation:
         for token_record in all_tokens:
             await auth_session.refresh(token_record)
             assert token_record.revoked is True
+
+    async def test_refresh_when_rotated_token_replayed_immediately_returns_new_cookie(
+        self,
+        auth_client: AsyncClient,
+        invite_code: str,
+    ) -> None:
+        """Two tabs / a proxy replay sending the same cookie: no forced re-login."""
+        login_resp = await _google_auth(auth_client, FAKE_GOOGLE_USER_A, invite_code)
+        token1 = login_resp.cookies.get("refresh_token")
+        first = await auth_client.post(
+            "/api/v1/auth/refresh", cookies={"refresh_token": token1}
+        )
+        assert first.status_code == 200
+
+        replay = await auth_client.post(
+            "/api/v1/auth/refresh", cookies={"refresh_token": token1}
+        )
+
+        assert replay.status_code == 200
+        assert replay.json()["access_token"]
+        assert replay.cookies.get("refresh_token") not in (None, token1)
 
     async def test_refresh_rejects_expired_token(
         self,

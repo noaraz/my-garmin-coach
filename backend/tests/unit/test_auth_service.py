@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import AsyncGenerator
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 import httpx
 import pytest
@@ -130,6 +131,114 @@ class TestRefreshToken:
         # Act & Assert — user 9999 doesn't exist
         with pytest.raises(HTTPException) as exc_info:
             await auth_service.refresh_token(raw_token, db_session)
+
+        assert exc_info.value.status_code == 401
+
+
+class TestRefreshTokenReuseGrace:
+    """A rotated token reused within seconds (two tabs, or a proxy replay) is
+    a benign race, not theft: issue a fresh token instead of revoking all."""
+
+    async def _rotated_pair(self, db_session: AsyncSession) -> tuple[str, str, int]:
+        user = User(email="grace@example.com")
+        db_session.add(user)
+        await db_session.commit()
+        await db_session.refresh(user)
+        old_raw = await auth_service.create_refresh_token_record(user.id, db_session)
+        await db_session.commit()
+        _, successor_raw = await auth_service.refresh_token(old_raw, db_session)
+        await db_session.commit()
+        return old_raw, successor_raw, user.id
+
+    async def _record(self, raw: str, db_session: AsyncSession) -> Any:
+        from sqlmodel import select
+
+        from src.auth.jwt import hash_token
+        from src.auth.models import RefreshToken
+
+        return (
+            await db_session.exec(
+                select(RefreshToken).where(RefreshToken.token_hash == hash_token(raw))
+            )
+        ).one()
+
+    async def test_rotate_refresh_token_when_rotated_sets_replaced_at(
+        self, db_session: AsyncSession
+    ) -> None:
+        old_raw, _, _ = await self._rotated_pair(db_session)
+
+        old = await self._record(old_raw, db_session)
+
+        assert old.revoked is True
+        assert old.replaced_at is not None
+
+    async def test_refresh_token_when_reused_within_grace_issues_new_token(
+        self, db_session: AsyncSession
+    ) -> None:
+        old_raw, successor_raw, _ = await self._rotated_pair(db_session)
+
+        access_token, new_raw = await auth_service.refresh_token(old_raw, db_session)
+        await db_session.commit()
+
+        assert access_token
+        assert new_raw not in (old_raw, successor_raw)
+        assert (await self._record(new_raw, db_session)).revoked is False
+
+    async def test_refresh_token_when_reused_within_grace_keeps_other_sessions(
+        self, db_session: AsyncSession
+    ) -> None:
+        old_raw, successor_raw, _ = await self._rotated_pair(db_session)
+
+        await auth_service.refresh_token(old_raw, db_session)
+        await db_session.commit()
+
+        assert (await self._record(successor_raw, db_session)).revoked is False
+
+    async def test_refresh_token_when_reused_within_grace_by_inactive_user_raises_401(
+        self, db_session: AsyncSession
+    ) -> None:
+        old_raw, _, user_id = await self._rotated_pair(db_session)
+        user = await db_session.get(User, user_id)
+        user.is_active = False
+        db_session.add(user)
+        await db_session.commit()
+
+        with pytest.raises(HTTPException) as exc_info:
+            await auth_service.refresh_token(old_raw, db_session)
+
+        assert exc_info.value.status_code == 401
+
+    async def test_refresh_token_when_reused_after_grace_revokes_all(
+        self, db_session: AsyncSession
+    ) -> None:
+        from datetime import datetime, timedelta, timezone
+
+        old_raw, successor_raw, _ = await self._rotated_pair(db_session)
+        old = await self._record(old_raw, db_session)
+        old.replaced_at = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(
+            seconds=auth_service.REFRESH_REUSE_GRACE_SECONDS + 5
+        )
+        db_session.add(old)
+        await db_session.commit()
+
+        with pytest.raises(HTTPException) as exc_info:
+            await auth_service.refresh_token(old_raw, db_session)
+
+        assert exc_info.value.status_code == 401
+        assert (await self._record(successor_raw, db_session)).revoked is True
+
+    async def test_refresh_token_when_reused_after_logout_revokes_all(
+        self, db_session: AsyncSession
+    ) -> None:
+        from src.auth.jwt import hash_token
+
+        old_raw, successor_raw, _ = await self._rotated_pair(db_session)
+        await auth_service.revoke_refresh_token(hash_token(successor_raw), db_session)
+        await db_session.commit()
+
+        # successor was logged out (revoked, never replaced) — reuse is theft
+        with pytest.raises(HTTPException) as exc_info:
+            await auth_service.refresh_token(successor_raw, db_session)
 
         assert exc_info.value.status_code == 401
 
