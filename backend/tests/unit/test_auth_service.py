@@ -184,6 +184,47 @@ class TestRefreshTokenReuseGrace:
         assert new_raw not in (old_raw, successor_raw)
         assert (await self._record(new_raw, db_session)).revoked is False
 
+    async def test_rotate_refresh_token_when_rotated_links_successor(
+        self, db_session: AsyncSession
+    ) -> None:
+        old_raw, successor_raw, _ = await self._rotated_pair(db_session)
+
+        old = await self._record(old_raw, db_session)
+        successor = await self._record(successor_raw, db_session)
+
+        assert old.replaced_by_id == successor.id
+
+    def test_grace_window_when_compared_exceeds_worker_write_timeout(self) -> None:
+        # The Cloudflare Worker waits up to 30s on writes; a 504 retry must still
+        # land inside the window (deploy/cloudflare-worker/worker.mjs).
+        assert auth_service.REFRESH_REUSE_GRACE_SECONDS >= 60
+
+    async def test_refresh_token_when_reused_within_grace_after_logout_all_revokes_all(
+        self, db_session: AsyncSession
+    ) -> None:
+        old_raw, _, user_id = await self._rotated_pair(db_session)
+        await auth_service.revoke_all_refresh_tokens(user_id, db_session)
+        await db_session.commit()
+
+        with pytest.raises(HTTPException) as exc_info:
+            await auth_service.refresh_token(old_raw, db_session)
+
+        assert exc_info.value.status_code == 401
+
+    async def test_refresh_token_when_predecessor_reused_after_successor_logout_raises_401(
+        self, db_session: AsyncSession
+    ) -> None:
+        from src.auth.jwt import hash_token
+
+        old_raw, successor_raw, _ = await self._rotated_pair(db_session)
+        await auth_service.revoke_refresh_token(hash_token(successor_raw), db_session)
+        await db_session.commit()
+
+        with pytest.raises(HTTPException) as exc_info:
+            await auth_service.refresh_token(old_raw, db_session)
+
+        assert exc_info.value.status_code == 401
+
     async def test_refresh_token_when_reused_within_grace_keeps_other_sessions(
         self, db_session: AsyncSession
     ) -> None:
