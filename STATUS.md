@@ -1,6 +1,6 @@
 # STATUS.md — GarminCoach Progress Tracker
 
-Last updated: 2026-12-10 — Strength workouts + multi-workout days (verified on Render preview, PR #121)
+Last updated: 2026-12-14 — v1.10.0 release (strength workouts + multi-workout days)
 
 ## In Progress
 
@@ -20,8 +20,21 @@ Last updated: 2026-12-10 — Strength workouts + multi-workout days (verified on
 | Fetch `strength_training` activities → auto-complete same-day strength workouts; strength compliance = COMPLETED, no "0.0 km" | ✅ |
 | Fix: zone recalculation wrote unusable `resolved_steps` (resolver format) → now formatter-ready | ✅ |
 | Verified on Render preview (PR #121) — import, calendar, detail panel | ✅ |
-| Verify on a real watch (sport = Strength, exercise names, reps) — needs a real Garmin account | ⬜ |
+| Verified on a real watch (Forerunner 245) | ✅ |
 | 735 backend tests passing; 346 frontend tests passing | ✅ |
+
+---
+
+## v1.10.0 Release ✅
+
+| Task | Status |
+|------|--------|
+| Strength workouts via Plan Coach CSV → Garmin Strength workouts with exercise-catalog keys (#121) | ✅ |
+| Any number of workouts per day, any sport — `(date, name)` plan identity; reschedule moves only the moved workout (#121) | ✅ |
+| Fetch `strength_training` activities; sport-aware matching auto-completes strength workouts (#121) | ✅ |
+| Fix: zone recalculation wrote unusable `resolved_steps` (#121) | ✅ |
+| Security review fixes: unknown sport syncs as running, template API validates sport type + strength steps, pin wrangler (#122) | ✅ |
+| Cloudflare Worker deployed by release workflow; self-healing Mini PC tunnel + heartbeat (#117, #119) | ✅ |
 
 ---
 

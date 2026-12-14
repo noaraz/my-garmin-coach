@@ -231,4 +231,4 @@ workouts per day regardless of sport.
 - [x] Render preview (PR #121): strength import, calendar cards, detail panel
 
 ### Pending
-- [ ] Verify on a real watch: Strength sport, exercise names/animations, rep targets, notes
+- [x] Verified on a real watch (Forerunner 245)
