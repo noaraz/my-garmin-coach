@@ -25,6 +25,9 @@ from src.core.config import get_settings
 
 logger = logging.getLogger(__name__)
 
+# A rotated refresh token reused within this window is a benign race, not theft
+REFRESH_REUSE_GRACE_SECONDS = 30
+
 _GOOGLE_TOKENINFO_URL = "https://oauth2.googleapis.com/tokeninfo"
 _GOOGLE_USERINFO_URL = "https://www.googleapis.com/oauth2/v3/userinfo"
 
@@ -226,7 +229,26 @@ async def refresh_token(
     if record is None:
         raise HTTPException(status_code=401, detail="Invalid refresh token")
 
-    # Case 2: Hash found but revoked (theft detection)
+    # Case 2a: Rotated moments ago — a benign race (two tabs refreshing at once,
+    # or a proxy replaying the request). Issue a fresh token instead of treating
+    # it as theft. Logged-out tokens have no replaced_at and never qualify.
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    if (
+        record.revoked
+        and record.replaced_at is not None
+        and now - record.replaced_at <= timedelta(seconds=REFRESH_REUSE_GRACE_SECONDS)
+    ):
+        user = await session.get(User, record.user_id)
+        if user is None or not user.is_active:
+            raise HTTPException(status_code=401, detail="User not found or inactive")
+        logger.info(
+            f"Rotated refresh token reused within grace window for user_id={record.user_id}"
+        )
+        new_raw_token = await create_refresh_token_record(user.id, session)
+        access_token = create_access_token(user.id, user.email, user.is_admin)
+        return (access_token, new_raw_token)
+
+    # Case 2b: Hash found but revoked (theft detection)
     if record.revoked:
         logger.warning(
             f"Revoked token used for user_id={record.user_id} — revoking all tokens (theft)"
@@ -236,7 +258,6 @@ async def refresh_token(
         raise HTTPException(status_code=401, detail="Invalid refresh token")
 
     # Case 3: Expired
-    now = datetime.now(timezone.utc).replace(tzinfo=None)
     if record.expires_at < now:
         raise HTTPException(status_code=401, detail="Refresh token expired")
 
@@ -296,6 +317,7 @@ async def rotate_refresh_token(
     """
     # Revoke old token (record already loaded by caller — no second DB fetch)
     old_record.revoked = True
+    old_record.replaced_at = datetime.now(timezone.utc).replace(tzinfo=None)
     session.add(old_record)
 
     # Create new token

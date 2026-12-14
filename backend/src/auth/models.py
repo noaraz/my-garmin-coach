@@ -16,6 +16,8 @@ class RefreshToken(SQLModel, table=True):
     user_id: int = Field(foreign_key="user.id", index=True)
     expires_at: datetime  # reset to now+7d on each rotation
     revoked: bool = Field(default=False)
+    # Set only when revoked by rotation (not logout); drives the reuse grace window
+    replaced_at: Optional[datetime] = Field(default=None)
     created_at: datetime = Field(
         default_factory=lambda: datetime.now(timezone.utc).replace(tzinfo=None)
     )
