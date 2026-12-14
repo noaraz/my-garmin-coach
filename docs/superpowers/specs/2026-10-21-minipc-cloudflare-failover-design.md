@@ -154,7 +154,7 @@ Located in `deploy/minipc/`:
      - Whenever the tunnel URL initializes or changes (e.g., on boot or after Windows wakes from sleep), sends `PUT /__minipc/register` to the Cloudflare Worker.
      - Also checks the Worker's `/__minipc/status` every 60 seconds: if `EXPECTED_VERSION` differs from `http://app:8000/api/v1/health`'s `version`, immediately calls `http://watchtower:8080/v1/update` to trigger an instant image pull and restart.
   4. **`watchtower` (`containrrr/watchtower:latest`):**
-     - Configured with `--http-api-update --http-api-periodic-polls --interval 3600 --cleanup app`.
+     - Configured with `--http-api-update --http-api-periodic-polls --interval 3600 --cleanup --label-enable`; only `app` carries the `com.centurylinklabs.watchtower.enable=true` label. (Originally `--cleanup app`, a container-name filter that never matched Compose's `garmincoach-app-1` name; fixed in #124.)
      - Checks `ghcr.io/noaraz/my-garmin-coach:latest` hourly, on startup, and immediately whenever `registrar` triggers `/v1/update`.
 
 ---
