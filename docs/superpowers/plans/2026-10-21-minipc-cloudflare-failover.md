@@ -562,6 +562,7 @@ Expected: FAIL with `FileNotFoundError` / `AssertionError` (`deploy/minipc/regis
    - Define `cloudflared` (`cloudflare/cloudflared:latest`, `command: ["tunnel", "--no-autoupdate", "--metrics", "0.0.0.0:2000", "--url", "http://app:8000"]`, `restart: unless-stopped`).
    - Define `registrar` (`python:3.11-slim`, mounts `./registrar.py:/app/registrar.py:ro`, `command: ["python", "-u", "/app/registrar.py"]`, `restart: unless-stopped`).
    - Define `watchtower` (`containrrr/watchtower:latest`, mounts `/var/run/docker.sock:/var/run/docker.sock`, `command: ["--http-api-update", "--http-api-periodic-polls", "--interval", "3600", "--cleanup", "app"]`, env `WATCHTOWER_HTTP_API_TOKEN=${WATCHTOWER_HTTP_API_TOKEN}`, `restart: unless-stopped`).
+     - **Superseded (#124):** the positional `"app"` name filter never matched Compose's `garmincoach-app-1`; Watchtower now uses `--label-enable` and `app` carries `com.centurylinklabs.watchtower.enable=true`.
 3. In `deploy/minipc/setup-windows.ps1` and `deploy/minipc/README.md`:
    - Document the 4-line Admin PowerShell snippet to enable Windows `sshd` and print the local IP + username for SSH from Mac.
    - Write `setup-windows.ps1` to configure `%USERPROFILE%\.wslconfig` (`memory=1GB`, `processors=2`, `swap=0`), create `C:\garmincoach`, and register a scheduled task to start the compose stack headlessly on boot.
