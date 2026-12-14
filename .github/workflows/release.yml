@@ -140,7 +140,9 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         if: env.CLOUDFLARE_API_TOKEN != ''
-        run: npx --yes wrangler deploy
+        # Pinned: this step runs with CLOUDFLARE_API_TOKEN — never execute whatever
+        # wrangler@latest is on npm. Bump deliberately.
+        run: npx --yes wrangler@4.173.1 deploy
 
       - name: Notify Cloudflare Worker of new release
         env:
