@@ -76,11 +76,16 @@ export function primaryTimeoutMs(method, pathname, env) {
   return Number(env?.PRIMARY_TIMEOUT_MS || DEFAULT_PRIMARY_TIMEOUT_MS);
 }
 
-function isHeartbeatVersionStale(heartbeatRaw, normalizedExpected) {
-  if (!heartbeatRaw || !normalizedExpected) return false;
+// True when the last heartbeat says a write would not be served correctly:
+// stale version, or app reported unhealthy (a wedged app would otherwise cost
+// the full 30s write timeout before a 504). Missing/malformed → false.
+function heartbeatBlocksWrites(heartbeatRaw, normalizedExpected) {
+  if (!heartbeatRaw) return false;
   try {
-    const local = normalizeVersion(JSON.parse(heartbeatRaw)?.local_version);
-    return Boolean(local) && local !== normalizedExpected;
+    const hb = JSON.parse(heartbeatRaw);
+    if (hb?.app_healthy === false) return true;
+    const local = normalizeVersion(hb?.local_version);
+    return Boolean(normalizedExpected) && Boolean(local) && local !== normalizedExpected;
   } catch {
     return false;
   }
@@ -240,9 +245,9 @@ export default {
     const isWrite = !IDEMPOTENT_METHODS.has(request.method);
 
     // Writes must never be applied on the Mini PC and then replayed on Render.
-    // Skip the Mini PC up front when its last heartbeat already shows a stale version.
+    // Skip the Mini PC up front when its last heartbeat says it can't serve them.
     const skipMinipcForWrite =
-      isWrite && isHeartbeatVersionStale(heartbeatRaw, normalizedExpected);
+      isWrite && heartbeatBlocksWrites(heartbeatRaw, normalizedExpected);
 
     if (tunnelUrl && isValidTunnelUrl(tunnelUrl) && !skipMinipcForWrite) {
       const timeoutMs = primaryTimeoutMs(request.method, url.pathname, env);
@@ -273,13 +278,17 @@ export default {
         // A timed-out write may already be applied on the Mini PC: replaying
         // it on Render could double-apply it, so fail instead of falling back.
         const timedOut = err?.name === "TimeoutError" || err?.name === "AbortError";
-        if (timedOut && !IDEMPOTENT_METHODS.has(request.method)) {
+        if (timedOut && isWrite) {
           return withServedBy(
             jsonResponse({ detail: "Upstream timed out" }, 504),
             "minipc-timeout"
           );
         }
-        // Mini PC offline (request never delivered) or GET timed out — fall through to Render
+        // Mini PC offline (request never delivered) or GET timed out — fall through to Render.
+        // Writes that got a 5xx above also fall through: the app did not apply them
+        // (tunnel-down 530/1033, or a 500 whose transaction rolled back). The
+        // release rollout relies on this while the Mini PC may briefly run new
+        // code against a not-yet-migrated schema.
       }
     }
 
