@@ -35,6 +35,7 @@ Last updated: 2026-12-14 — v1.10.0 release (strength workouts + multi-workout 
 | Fix: zone recalculation wrote unusable `resolved_steps` (#121) | ✅ |
 | Security review fixes: unknown sport syncs as running, template API validates sport type + strength steps, pin wrangler (#122) | ✅ |
 | Cloudflare Worker deployed by release workflow; self-healing Mini PC tunnel + heartbeat (#117, #119) | ✅ |
+| Fix: Watchtower selects the app by label (`--label-enable`) — name filter `app` never matched, so the Mini PC never auto-updated after releases | ✅ |
 
 ---
 
