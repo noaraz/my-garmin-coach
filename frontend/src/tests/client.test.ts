@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import {
   fetchProfile, fetchHRZones, fetchCalendarRange,
   scheduleWorkout, rescheduleWorkout, syncAll,
-  tryRefreshToken, logout, logoutAll,
+  tryRefreshToken, logout, logoutAll, RefreshUnavailableError,
 } from '../api/client'
 
 const mockFetch = vi.fn()
@@ -148,6 +148,48 @@ describe('tryRefreshToken', () => {
 
     expect(result).toBe(false)
     expect(localStorage.getItem('access_token')).toBeNull()
+  })
+})
+
+describe('tryRefreshToken when the server is unavailable', () => {
+  // A 5xx (e.g. Worker 504) or network error says nothing about the session:
+  // the refresh may even have succeeded upstream. Never treat it as logged out.
+  it('tryRefreshToken_5xxThenOk_retriesOnceAndSucceeds', async () => {
+    mockResponse({ detail: 'Upstream timed out' }, 504)
+    mockResponse({ access_token: 'new-token', token_type: 'bearer' })
+
+    const result = await tryRefreshToken()
+
+    expect(result).toBe(true)
+    expect(mockFetch).toHaveBeenCalledTimes(2)
+    expect(localStorage.getItem('access_token')).toBe('new-token')
+  })
+
+  it('tryRefreshToken_5xxTwice_throwsUnavailable', async () => {
+    mockResponse({ detail: 'Upstream timed out' }, 504)
+    mockResponse({ detail: 'Upstream timed out' }, 504)
+
+    await expect(tryRefreshToken()).rejects.toBeInstanceOf(RefreshUnavailableError)
+    expect(mockFetch).toHaveBeenCalledTimes(2)
+  })
+
+  it('tryRefreshToken_networkErrorTwice_throwsUnavailable', async () => {
+    mockFetch.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    mockFetch.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+
+    await expect(tryRefreshToken()).rejects.toBeInstanceOf(RefreshUnavailableError)
+  })
+
+  it('client_401_refreshUnavailable_keepsTokenAndDoesNotRedirect', async () => {
+    localStorage.setItem('access_token', 'old-token')
+    mockResponse({ detail: 'Unauthorized' }, 401)
+    mockResponse({ detail: 'Upstream timed out' }, 504)
+    mockResponse({ detail: 'Upstream timed out' }, 504)
+
+    await expect(fetchProfile()).rejects.toThrow()
+
+    expect(window.location.href).toBe('')
+    expect(localStorage.getItem('access_token')).toBe('old-token')
   })
 })
 

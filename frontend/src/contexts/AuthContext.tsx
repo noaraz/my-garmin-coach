@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
-import { googleAuth, tryRefreshToken, logout as logoutAPI } from '../api/client'
+import { googleAuth, tryRefreshToken, logout as logoutAPI, RefreshUnavailableError } from '../api/client'
 
 interface User {
   id: number
@@ -102,7 +102,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               localStorage.removeItem('access_token')
             }
           })
-          .catch(() => {
+          .catch((err: unknown) => {
+            if (err instanceof RefreshUnavailableError) {
+              // Server unreachable — not a logout. Keep the session; the next
+              // API call gets a 401 and refreshes again.
+              const parsedUser = payload ? userFromPayload(payload) : null
+              if (parsedUser) {
+                setUser(parsedUser)
+                setAccessToken(stored)
+                return
+              }
+            }
             localStorage.removeItem('access_token')
           })
           .finally(() => {

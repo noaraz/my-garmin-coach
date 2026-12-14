@@ -192,4 +192,21 @@ describe('AuthContext', () => {
     expect(mockTryRefreshToken).toHaveBeenCalled()
     expect(localStorage.getItem('access_token')).toBeNull()
   })
+
+  it('AuthContext_refreshUnavailable_keepsTokenAndSession', async () => {
+    // Server down / Worker 504 is not a logout: keep the session so the next
+    // request can refresh again instead of forcing a Google sign-in.
+    const { RefreshUnavailableError } = await import('../api/client')
+    localStorage.setItem('access_token', EXPIRED_TOKEN)
+    mockTryRefreshToken.mockRejectedValue(new RefreshUnavailableError())
+
+    render(
+      <AuthProvider>
+        <AuthConsumer />
+      </AuthProvider>
+    )
+
+    await waitFor(() => expect(screen.getByTestId('email')).toHaveTextContent('test@example.com'))
+    expect(localStorage.getItem('access_token')).toBe(EXPIRED_TOKEN)
+  })
 })

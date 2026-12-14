@@ -60,6 +60,37 @@ export function normalizeVersion(v) {
     .trim();
 }
 
+const IDEMPOTENT_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+
+// Writes get the long timeout: once the Mini PC may have applied a write, it
+// must never be replayed on Render (a replayed POST /auth/refresh reuses an
+// already-rotated refresh token, which the backend treats as theft and
+// revokes every session). Neon cold starts routinely exceed 2.5s.
+export function primaryTimeoutMs(method, pathname, env) {
+  const isLongRoute =
+    pathname.startsWith("/api/v1/sync") ||
+    pathname.startsWith("/api/v1/calendar/activities/export");
+  if (isLongRoute || !IDEMPOTENT_METHODS.has(method)) {
+    return LONG_RUNNING_TIMEOUT_MS;
+  }
+  return Number(env?.PRIMARY_TIMEOUT_MS || DEFAULT_PRIMARY_TIMEOUT_MS);
+}
+
+// True when the last heartbeat says a write would not be served correctly:
+// stale version, or app reported unhealthy (a wedged app would otherwise cost
+// the full 30s write timeout before a 504). Missing/malformed → false.
+function heartbeatBlocksWrites(heartbeatRaw, normalizedExpected) {
+  if (!heartbeatRaw) return false;
+  try {
+    const hb = JSON.parse(heartbeatRaw);
+    if (hb?.app_healthy === false) return true;
+    const local = normalizeVersion(hb?.local_version);
+    return Boolean(normalizedExpected) && Boolean(local) && local !== normalizedExpected;
+  } catch {
+    return false;
+  }
+}
+
 export function isValidTunnelUrl(url) {
   return /^https:\/\/(?!api\.)[a-z0-9-]+\.trycloudflare\.com$/i.test(
     String(url || "").trim()
@@ -205,18 +236,21 @@ export default {
       ctx.waitUntil(maybePingRender(env, fetchImpl));
     }
 
-    const [tunnelUrl, expectedVersion] = await Promise.all([
+    const [tunnelUrl, expectedVersion, heartbeatRaw] = await Promise.all([
       kv?.get("MINIPC_TUNNEL_URL"),
       kv?.get("EXPECTED_VERSION"),
+      kv?.get("MINIPC_HEARTBEAT"),
     ]);
+    const normalizedExpected = normalizeVersion(expectedVersion);
+    const isWrite = !IDEMPOTENT_METHODS.has(request.method);
 
-    if (tunnelUrl && isValidTunnelUrl(tunnelUrl)) {
-      const isLongRoute =
-        url.pathname.startsWith("/api/v1/sync") ||
-        url.pathname.startsWith("/api/v1/calendar/activities/export");
-      const timeoutMs = isLongRoute
-        ? LONG_RUNNING_TIMEOUT_MS
-        : Number(env?.PRIMARY_TIMEOUT_MS || DEFAULT_PRIMARY_TIMEOUT_MS);
+    // Writes must never be applied on the Mini PC and then replayed on Render.
+    // Skip the Mini PC up front when its last heartbeat says it can't serve them.
+    const skipMinipcForWrite =
+      isWrite && heartbeatBlocksWrites(heartbeatRaw, normalizedExpected);
+
+    if (tunnelUrl && isValidTunnelUrl(tunnelUrl) && !skipMinipcForWrite) {
+      const timeoutMs = primaryTimeoutMs(request.method, url.pathname, env);
 
       try {
         const targetUrl = `${tunnelUrl.replace(/\/+$/, "")}${url.pathname}${url.search}`;
@@ -229,16 +263,32 @@ export default {
         });
 
         if (primaryResp.status < 500) {
-          const normalizedExpected = normalizeVersion(expectedVersion);
           const actualVersion = normalizeVersion(
             primaryResp.headers.get("X-App-Version")
           );
           if (!normalizedExpected || actualVersion === normalizedExpected) {
             return withServedBy(primaryResp, "minipc");
           }
+          if (isWrite) {
+            // Already applied on the Mini PC — replaying on Render would apply it twice.
+            return withServedBy(primaryResp, "minipc-stale");
+          }
         }
-      } catch {
-        // Mini PC offline or timed out — fall through to Render
+      } catch (err) {
+        // A timed-out write may already be applied on the Mini PC: replaying
+        // it on Render could double-apply it, so fail instead of falling back.
+        const timedOut = err?.name === "TimeoutError" || err?.name === "AbortError";
+        if (timedOut && isWrite) {
+          return withServedBy(
+            jsonResponse({ detail: "Upstream timed out" }, 504),
+            "minipc-timeout"
+          );
+        }
+        // Mini PC offline (request never delivered) or GET timed out — fall through to Render.
+        // Writes that got a 5xx above also fall through: the app did not apply them
+        // (tunnel-down 530/1033, or a 500 whose transaction rolled back). The
+        // release rollout relies on this while the Mini PC may briefly run new
+        // code against a not-yet-migrated schema.
       }
     }
 
