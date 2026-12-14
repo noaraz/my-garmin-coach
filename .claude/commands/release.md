@@ -269,6 +269,7 @@ After Render and the Mini PC complete the update:
 
 > - [ ] Check `curl -s https://garmincoach.onrender.com/api/v1/health` returns `{"status":"ok","version":"<VERSION without v>"}`
 > - [ ] Check `curl -i -s $CLOUDFLARE_WORKER_URL/api/v1/health` returns `{"status":"ok","version":"<VERSION without v>"}` and `X-Served-By: minipc` (once Mini PC Watchtower pulls the new image)
+> - [ ] Mini PC: `ssh minipc "docker logs garmincoach-watchtower-1 --tail 5"` shows `Scanned=1 Updated=1` for this release (`Scanned=0` means the label filter is broken; see `features/infrastructure/CLAUDE.md`)
 > - [ ] Visit production URL — app loads and sidebar shows `v<VERSION>` (not `-dev` suffix, not a stale version number)
 > - [ ] Login works
 > - [ ] If first deploy: create admin user via Render Shell (see below)

@@ -6,6 +6,11 @@ services:
     # Render is sole owner of DB migrations (alembic upgrade head).
     # Mini PC starts uvicorn directly against the shared Neon PostgreSQL DB.
     command: ["uvicorn", "src.api.app:app", "--host", "0.0.0.0", "--port", "8000"]
+    # Watchtower selects containers by this label (--label-enable), not by name:
+    # Compose names the container "<project>-app-1", so a name filter of "app"
+    # never matched and auto-updates silently scanned 0 containers.
+    labels:
+      - "com.centurylinklabs.watchtower.enable=true"
     expose:
       - "8000"
     restart: unless-stopped
@@ -52,5 +57,5 @@ services:
       - "--interval"
       - "3600"
       - "--cleanup"
-      - "app"
+      - "--label-enable"
     restart: unless-stopped
