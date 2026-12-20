@@ -25,6 +25,12 @@ from src.core.config import get_settings
 
 logger = logging.getLogger(__name__)
 
+# A rotated refresh token reused within this window is a benign race (two tabs,
+# or a proxy replay), not theft. Must exceed the Cloudflare Worker's 30s write
+# timeout (LONG_RUNNING_TIMEOUT_MS in deploy/cloudflare-worker/worker.mjs) so a
+# retry after a 504 still lands inside it.
+REFRESH_REUSE_GRACE_SECONDS = 60
+
 _GOOGLE_TOKENINFO_URL = "https://oauth2.googleapis.com/tokeninfo"
 _GOOGLE_USERINFO_URL = "https://www.googleapis.com/oauth2/v3/userinfo"
 
@@ -226,7 +232,31 @@ async def refresh_token(
     if record is None:
         raise HTTPException(status_code=401, detail="Invalid refresh token")
 
-    # Case 2: Hash found but revoked (theft detection)
+    # Case 2a: Rotated moments ago — a benign race (two tabs refreshing at once,
+    # or a proxy replaying the request). Issue a fresh token instead of treating
+    # it as theft, but only while the token that replaced it is still live:
+    # logout, logout-all and theft revoke-all revoke the successor and so close
+    # the window. Logged-out tokens have no replaced_at and never qualify.
+    # Expiry is not re-checked here: rotation only happens on unexpired tokens,
+    # so a token in its grace window is at most 60s past expiry.
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    if (
+        record.revoked
+        and record.replaced_at is not None
+        and now - record.replaced_at <= timedelta(seconds=REFRESH_REUSE_GRACE_SECONDS)
+        and await _successor_is_live(record, session)
+    ):
+        user = await session.get(User, record.user_id)
+        if user is None or not user.is_active:
+            raise HTTPException(status_code=401, detail="User not found or inactive")
+        logger.info(
+            f"Rotated refresh token reused within grace window for user_id={record.user_id}"
+        )
+        new_raw_token = await create_refresh_token_record(user.id, session)
+        access_token = create_access_token(user.id, user.email, user.is_admin)
+        return (access_token, new_raw_token)
+
+    # Case 2b: Hash found but revoked (theft detection)
     if record.revoked:
         logger.warning(
             f"Revoked token used for user_id={record.user_id} — revoking all tokens (theft)"
@@ -236,7 +266,6 @@ async def refresh_token(
         raise HTTPException(status_code=401, detail="Invalid refresh token")
 
     # Case 3: Expired
-    now = datetime.now(timezone.utc).replace(tzinfo=None)
     if record.expires_at < now:
         raise HTTPException(status_code=401, detail="Refresh token expired")
 
@@ -272,16 +301,25 @@ async def create_refresh_token_record(
     Returns the raw token string (caller must send in httpOnly cookie).
     Does NOT commit — caller commits once.
     """
+    raw_token, _ = await _new_refresh_token(user_id, session)
+    return raw_token
+
+
+async def _new_refresh_token(
+    user_id: int,
+    session: AsyncSession,
+) -> tuple[str, RefreshToken]:
+    """Add a new RefreshToken and flush so its id is available. Does NOT commit."""
     raw_token = secrets.token_urlsafe(32)
-    token_hash = hash_token(raw_token)
     expires_at = datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(days=7)
     record = RefreshToken(
-        token_hash=token_hash,
+        token_hash=hash_token(raw_token),
         user_id=user_id,
         expires_at=expires_at,
     )
     session.add(record)
-    return raw_token
+    await session.flush()
+    return raw_token, record
 
 
 async def rotate_refresh_token(
@@ -294,12 +332,21 @@ async def rotate_refresh_token(
     Returns the raw new token string.
     Does NOT commit — caller commits once.
     """
+    raw_token, new_record = await _new_refresh_token(user_id, session)
+
     # Revoke old token (record already loaded by caller — no second DB fetch)
     old_record.revoked = True
+    old_record.replaced_at = datetime.now(timezone.utc).replace(tzinfo=None)
+    old_record.replaced_by_id = new_record.id
     session.add(old_record)
+    return raw_token
 
-    # Create new token
-    return await create_refresh_token_record(user_id, session)
+
+async def _successor_is_live(record: RefreshToken, session: AsyncSession) -> bool:
+    if record.replaced_by_id is None:
+        return False
+    successor = await session.get(RefreshToken, record.replaced_by_id)
+    return successor is not None and not successor.revoked
 
 
 async def revoke_refresh_token(

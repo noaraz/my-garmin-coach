@@ -16,6 +16,10 @@ class RefreshToken(SQLModel, table=True):
     user_id: int = Field(foreign_key="user.id", index=True)
     expires_at: datetime  # reset to now+7d on each rotation
     revoked: bool = Field(default=False)
+    # Set only when revoked by rotation (not logout); drive the reuse grace window.
+    # No DB-level FK on replaced_by_id: bulk token deletes stay order-independent.
+    replaced_at: Optional[datetime] = Field(default=None)
+    replaced_by_id: Optional[int] = Field(default=None)
     created_at: datetime = Field(
         default_factory=lambda: datetime.now(timezone.utc).replace(tzinfo=None)
     )

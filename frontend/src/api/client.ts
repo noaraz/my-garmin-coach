@@ -16,9 +16,19 @@ import type {
 const BASE = '/api/v1'
 
 // Singleton promise: if a refresh is already in flight, all callers share it.
-// Prevents concurrent 401s from each independently rotating the token, which
-// would cause the second rotation to trigger theft detection (revoked token reuse).
+// Prevents concurrent 401s from each independently rotating the token. The
+// backend tolerates reuse of a just-rotated token for 60s (grace window), but
+// a second rotation outside that window triggers theft detection (revoke-all).
 let _refreshPromise: Promise<boolean> | null = null
+
+/** The refresh endpoint could not be reached (5xx / network). Says nothing
+ * about whether the session is still valid — callers must not log out. */
+export class RefreshUnavailableError extends Error {
+  constructor() {
+    super('Session refresh temporarily unavailable')
+    this.name = 'RefreshUnavailableError'
+  }
+}
 
 export async function tryRefreshToken(): Promise<boolean> {
   if (_refreshPromise) return _refreshPromise
@@ -26,24 +36,34 @@ export async function tryRefreshToken(): Promise<boolean> {
   return _refreshPromise
 }
 
-async function _doRefresh(): Promise<boolean> {
+// Resolves true (refreshed) or false (session invalid: 4xx). Throws
+// RefreshUnavailableError when the server is unreachable or returns 5xx twice.
+async function _doRefresh(attempt = 1): Promise<boolean> {
+  let res: Response
   try {
-    const res = await fetch(`${BASE}/auth/refresh`, {
+    res = await fetch(`${BASE}/auth/refresh`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
     })
-
-    if (!res.ok) {
-      return false
-    }
-
-    const data = await res.json() as TokenResponse
-    localStorage.setItem('access_token', data.access_token)
-    return true
   } catch {
+    if (attempt < 2) return _doRefresh(attempt + 1)
+    throw new RefreshUnavailableError()
+  }
+
+  if (res.status >= 500) {
+    // A Worker 504 may mean the refresh was applied upstream; the immediate
+    // retry lands inside the backend's reuse grace window.
+    if (attempt < 2) return _doRefresh(attempt + 1)
+    throw new RefreshUnavailableError()
+  }
+  if (!res.ok) {
     return false
   }
+
+  const data = await res.json() as TokenResponse
+  localStorage.setItem('access_token', data.access_token)
+  return true
 }
 
 async function request<T>(path: string, options: RequestInit = {}, retried = false): Promise<T> {
@@ -64,6 +84,8 @@ async function request<T>(path: string, options: RequestInit = {}, retried = fal
     // the form can display "Invalid credentials" instead of silently reloading.
     if (token && !retried) {
       // Try to refresh the token
+      // RefreshUnavailableError propagates: the request fails, but the
+      // session is kept (no token removal, no /login redirect).
       const refreshed = await tryRefreshToken()
       if (refreshed) {
         // Retry the original request with the new token

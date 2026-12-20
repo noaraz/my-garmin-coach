@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
-import worker, { isValidTunnelUrl, normalizeVersion } from "./worker.mjs";
+import worker, {
+  isValidTunnelUrl,
+  normalizeVersion,
+  primaryTimeoutMs,
+} from "./worker.mjs";
 
 function createMockKV(initial = {}) {
   const store = new Map(Object.entries(initial));
@@ -171,7 +175,7 @@ test("Preserves POST request body when failing over from Mini PC to Render", asy
 
   const mockFetch = async (url, init) => {
     if (String(url).startsWith("https://happy-fox.trycloudflare.com")) {
-      throw new Error("Mini PC connection timed out");
+      throw new TypeError("Mini PC connection refused");
     }
     renderReceivedBody = init?.body ? new TextDecoder().decode(init.body) : null;
     return new Response(JSON.stringify({ created: true }), { status: 201 });
@@ -192,6 +196,209 @@ test("Preserves POST request body when failing over from Mini PC to Render", asy
   assert.equal(resp.status, 201);
   assert.equal(resp.headers.get("X-Served-By"), "render-fallback");
   assert.equal(renderReceivedBody, payload);
+});
+
+function timeoutError() {
+  const err = new Error("The operation was aborted due to timeout");
+  err.name = "TimeoutError";
+  return err;
+}
+
+test("primaryTimeoutMs keeps fast failover for GET/HEAD and gives writes the long timeout", () => {
+  const env = { PRIMARY_TIMEOUT_MS: "2500" };
+  assert.equal(primaryTimeoutMs("GET", "/api/v1/profile", env), 2500);
+  assert.equal(primaryTimeoutMs("HEAD", "/", env), 2500);
+  assert.equal(primaryTimeoutMs("GET", "/api/v1/sync/all", env), 30000);
+  for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
+    assert.equal(primaryTimeoutMs(method, "/api/v1/auth/refresh", env), 30000);
+  }
+});
+
+test("Does not replay a POST on Render when the Mini PC times out (it may have applied it)", async () => {
+  const kv = createMockKV({
+    MINIPC_TUNNEL_URL: "https://happy-fox.trycloudflare.com",
+    LAST_RENDER_PING_MS: String(Date.now()),
+  });
+  const env = { GARMINCOACH_KV: kv, RENDER_ORIGIN: "https://garmincoach.onrender.com" };
+  let renderCalled = false;
+
+  const mockFetch = async (url) => {
+    if (String(url).startsWith("https://happy-fox.trycloudflare.com")) {
+      throw timeoutError();
+    }
+    renderCalled = true;
+    return new Response("{}", { status: 200 });
+  };
+
+  const resp = await worker.fetch(
+    new Request("https://garmincoach.test.workers.dev/api/v1/auth/refresh", {
+      method: "POST",
+    }),
+    env,
+    createCtx(),
+    mockFetch
+  );
+
+  assert.equal(resp.status, 504);
+  assert.equal(resp.headers.get("X-Served-By"), "minipc-timeout");
+  assert.equal(renderCalled, false);
+});
+
+test("Still falls back to Render for a GET when the Mini PC times out", async () => {
+  const kv = createMockKV({
+    MINIPC_TUNNEL_URL: "https://happy-fox.trycloudflare.com",
+    LAST_RENDER_PING_MS: String(Date.now()),
+  });
+  const env = { GARMINCOACH_KV: kv, RENDER_ORIGIN: "https://garmincoach.onrender.com" };
+
+  const mockFetch = async (url) => {
+    if (String(url).startsWith("https://happy-fox.trycloudflare.com")) {
+      throw timeoutError();
+    }
+    return new Response("render ok", { status: 200 });
+  };
+
+  const resp = await worker.fetch(
+    new Request("https://garmincoach.test.workers.dev/api/v1/profile"),
+    env,
+    createCtx(),
+    mockFetch
+  );
+
+  assert.equal(resp.status, 200);
+  assert.equal(resp.headers.get("X-Served-By"), "render-fallback");
+});
+
+test("Sends writes straight to Render when the heartbeat says the Mini PC runs a stale version", async () => {
+  const kv = createMockKV({
+    MINIPC_TUNNEL_URL: "https://happy-fox.trycloudflare.com",
+    EXPECTED_VERSION: "1.10.0",
+    MINIPC_HEARTBEAT: JSON.stringify({ last_seen_at: new Date().toISOString(), local_version: "1.9.1" }),
+    LAST_RENDER_PING_MS: String(Date.now()),
+  });
+  const env = { GARMINCOACH_KV: kv, RENDER_ORIGIN: "https://garmincoach.onrender.com" };
+  let minipcCalled = false;
+
+  const mockFetch = async (url) => {
+    if (String(url).startsWith("https://happy-fox.trycloudflare.com")) {
+      minipcCalled = true;
+      return new Response("{}", { status: 200, headers: { "X-App-Version": "1.9.1" } });
+    }
+    return new Response("{}", { status: 200, headers: { "X-App-Version": "1.10.0" } });
+  };
+
+  const resp = await worker.fetch(
+    new Request("https://garmincoach.test.workers.dev/api/v1/auth/refresh", { method: "POST" }),
+    env,
+    createCtx(),
+    mockFetch
+  );
+
+  assert.equal(minipcCalled, false);
+  assert.equal(resp.headers.get("X-Served-By"), "render-fallback");
+});
+
+test("Returns the Mini PC response for a write it already applied, even on version mismatch", async () => {
+  const kv = createMockKV({
+    MINIPC_TUNNEL_URL: "https://happy-fox.trycloudflare.com",
+    EXPECTED_VERSION: "1.10.0",
+    LAST_RENDER_PING_MS: String(Date.now()),
+  });
+  const env = { GARMINCOACH_KV: kv, RENDER_ORIGIN: "https://garmincoach.onrender.com" };
+  let renderCalled = false;
+
+  const mockFetch = async (url) => {
+    if (String(url).startsWith("https://happy-fox.trycloudflare.com")) {
+      return new Response('{"access_token":"x"}', {
+        status: 200,
+        headers: { "X-App-Version": "1.9.1" },
+      });
+    }
+    renderCalled = true;
+    return new Response("{}", { status: 200 });
+  };
+
+  const resp = await worker.fetch(
+    new Request("https://garmincoach.test.workers.dev/api/v1/auth/refresh", { method: "POST" }),
+    env,
+    createCtx(),
+    mockFetch
+  );
+
+  assert.equal(renderCalled, false);
+  assert.equal(resp.status, 200);
+  assert.equal(resp.headers.get("X-Served-By"), "minipc-stale");
+});
+
+async function postRefresh(kvInit, minipcHandler) {
+  const kv = createMockKV({
+    MINIPC_TUNNEL_URL: "https://happy-fox.trycloudflare.com",
+    LAST_RENDER_PING_MS: String(Date.now()),
+    ...kvInit,
+  });
+  const env = { GARMINCOACH_KV: kv, RENDER_ORIGIN: "https://garmincoach.onrender.com" };
+  const seen = { minipc: 0, render: 0 };
+  const mockFetch = async (url) => {
+    if (String(url).startsWith("https://happy-fox.trycloudflare.com")) {
+      seen.minipc++;
+      return minipcHandler();
+    }
+    seen.render++;
+    return new Response("{}", { status: 200 });
+  };
+  const resp = await worker.fetch(
+    new Request("https://garmincoach.test.workers.dev/api/v1/auth/refresh", { method: "POST" }),
+    env,
+    createCtx(),
+    mockFetch
+  );
+  return { resp, seen };
+}
+
+const okMinipc = () => new Response("{}", { status: 200, headers: { "X-App-Version": "1.10.0" } });
+
+test("Fails a write over to Render when the Mini PC returns 5xx (app did not apply it)", async () => {
+  const { resp, seen } = await postRefresh({ EXPECTED_VERSION: "1.10.0" }, () =>
+    new Response("boom", { status: 500, headers: { "X-App-Version": "1.10.0" } })
+  );
+  assert.equal(seen.render, 1);
+  assert.equal(resp.headers.get("X-Served-By"), "render-fallback");
+});
+
+test("Treats AbortError like a timeout for writes (no replay)", async () => {
+  const { resp, seen } = await postRefresh({}, () => {
+    const err = new Error("aborted");
+    err.name = "AbortError";
+    throw err;
+  });
+  assert.equal(resp.status, 504);
+  assert.equal(seen.render, 0);
+});
+
+test("Sends writes to the Mini PC when the heartbeat is missing or malformed", async () => {
+  for (const heartbeat of [undefined, "not json", JSON.stringify({ local_version: null })]) {
+    const kvInit = { EXPECTED_VERSION: "1.10.0" };
+    if (heartbeat !== undefined) kvInit.MINIPC_HEARTBEAT = heartbeat;
+    const { resp, seen } = await postRefresh(kvInit, okMinipc);
+    assert.equal(seen.minipc, 1, `heartbeat=${heartbeat}`);
+    assert.equal(resp.headers.get("X-Served-By"), "minipc");
+  }
+});
+
+test("Sends writes straight to Render when the heartbeat reports the app unhealthy", async () => {
+  const { resp, seen } = await postRefresh(
+    {
+      EXPECTED_VERSION: "1.10.0",
+      MINIPC_HEARTBEAT: JSON.stringify({
+        last_seen_at: new Date().toISOString(),
+        local_version: "1.10.0",
+        app_healthy: false,
+      }),
+    },
+    okMinipc
+  );
+  assert.equal(seen.minipc, 0);
+  assert.equal(resp.headers.get("X-Served-By"), "render-fallback");
 });
 
 test("Strips incoming Host header and sets X-Forwarded-Host on forwarded requests", async () => {
