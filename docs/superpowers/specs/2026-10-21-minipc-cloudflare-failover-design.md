@@ -135,7 +135,8 @@ Because Neon PostgreSQL is shared between Render and the Mini PC, **only Render 
      `command: ["uvicorn", "src.api.app:app", "--host", "0.0.0.0", "--port", "8000"]`
    - The Mini PC never executes `alembic upgrade head`.
 3. **Protection during schema upgrades:**
-   - During `/release`, `EXPECTED_VERSION` in the Cloudflare Worker is updated as soon as the release deploys. Until the Mini PC pulls the new image and reports the matching `X-App-Version`, the Worker routes traffic to Render, ensuring outdated Mini PC code never executes queries against a newly migrated database.
+   - During `/release`, `:latest` and `EXPECTED_VERSION` only move after Render reports the new version on `/api/v1/health` (i.e. after `alembic upgrade head` succeeded on Neon), so **new** Mini PC code never runs against an unmigrated schema — Watchtower's hourly poll of `:latest` cannot get ahead of the migration. Until the Mini PC pulls the new image and reports the matching `X-App-Version`, the Worker routes traffic to Render.
+   - The reverse window remains: the old Mini PC (and the old Render instance while Render migrates) runs the previous release against the new schema for a few minutes. Migrations must therefore stay backward-compatible with the previous release (expand → contract across two releases).
 
 ---
 
@@ -164,12 +165,14 @@ Located in `deploy/minipc/`:
 #### 1. `.github/workflows/release.yml`
 Extend the `deploy` job (which runs after the manual `production` environment approval gate):
 1. **Log in to GitHub Container Registry (`ghcr.io`)** using `GITHUB_TOKEN` (`packages: write` permission).
-2. **Build and push `Dockerfile.prod`** with build arg:
-   - `GOOGLE_CLIENT_ID=${{ secrets.GOOGLE_CLIENT_ID }}`
-   - Tags: `ghcr.io/noaraz/my-garmin-coach:${{ github.ref_name }}` and `ghcr.io/noaraz/my-garmin-coach:latest`.
+2. **Build and push `Dockerfile.prod`** with build arg `GOOGLE_CLIENT_ID=${{ secrets.GOOGLE_CLIENT_ID }}`:
+   - Tag pushed now: `ghcr.io/noaraz/my-garmin-coach:${{ github.ref_name }}` **only** — not `:latest` yet (Watchtower polls `:latest` hourly).
    - (`Dockerfile.prod` automatically extracts the release version from `frontend/package.json` into `/app/static/VERSION`, so both Render builds and `ghcr.io` builds bake in the exact version without extra build args.)
-3. **Trigger Render Deploy Hook** (`RENDER_DEPLOY_HOOK_URL`) — Render pulls the release, runs `alembic upgrade head` on Neon, and updates the fallback service.
-4. **Notify Cloudflare Worker (`POST /__minipc/release`)** using `CLOUDFLARE_WORKER_URL` and `MINIPC_SYNC_SECRET` — sets `EXPECTED_VERSION` to the release version so the Mini PC updates via `registrar`/`watchtower` (and the Worker falls back to Render until the Mini PC reports the new version).
+3. **Trigger Render Deploy Hook** (`RENDER_DEPLOY_HOOK_URL`) — Render builds the release, runs `alembic upgrade head` on Neon, then starts uvicorn.
+4. **Wait for Render** — poll `https://my-garmin-coach.onrender.com/api/v1/health` every 20s (max 20 min) until `version` equals the tag without `v`. Render switches traffic only after the new instance passes its health check, so a match proves the migration finished. On timeout the job fails and nothing below runs.
+5. **Push `:latest`** (retag of the already-built image).
+6. **Deploy the Cloudflare Worker** (`wrangler`, pinned). After the wait so a release that never goes live never changes routing either; before `EXPECTED_VERSION` moves, the Worker keeps routing to the (old-version) Mini PC exactly as before.
+7. **Notify Cloudflare Worker (`POST /__minipc/release`)** using `CLOUDFLARE_WORKER_URL` and `MINIPC_SYNC_SECRET` — sets `EXPECTED_VERSION` to the release version so the Mini PC updates via `registrar`/`watchtower` (and the Worker falls back to Render until the Mini PC reports the new version).
 
 #### 2. `.claude/commands/release.md` & `RELEASING.md`
 Update the `/release` skill:

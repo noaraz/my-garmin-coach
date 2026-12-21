@@ -1,6 +1,6 @@
 # STATUS.md — GarminCoach Progress Tracker
 
-Last updated: 2026-12-21 — v1.10.1 release (stay signed in + Mini PC auto-update)
+Last updated: 2026-12-21 — release workflow waits for Render migrations before the Mini PC updates
 
 ## In Progress
 
@@ -22,6 +22,16 @@ Last updated: 2026-12-21 — v1.10.1 release (stay signed in + Mini PC auto-upda
 | Verified on Render preview (PR #121) — import, calendar, detail panel | ✅ |
 | Verified on a real watch (Forerunner 245) | ✅ |
 | 735 backend tests passing; 346 frontend tests passing | ✅ |
+
+---
+
+## Release Pipeline: Mini PC After Render Migrations (unreleased)
+
+| Task | Status |
+|------|--------|
+| `release.yml` `deploy`: push `:<tag>` only → Render hook → poll Render `/api/v1/health` until version = tag (20 min cap) → push `:latest` → Worker deploy → `/__minipc/release`. Mini PC can no longer pull new code before `alembic upgrade head` finished on Neon | ✅ |
+| Docs: infra CLAUDE.md, failover spec, `/release` step 10; corrected the `batch_alter_table` PostgreSQL note (it renders to plain `ALTER TABLE`) | ✅ |
+| First real run happens on the next `/release` (workflow cannot be run locally) | ⏳ |
 
 ---
 

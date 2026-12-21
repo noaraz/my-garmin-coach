@@ -121,25 +121,68 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build and push production image to ghcr.io
+      # Order matters: the Mini PC runs uvicorn without migrations against the same
+      # Neon DB, and Watchtower pulls :latest (on registrar trigger AND hourly).
+      # So :latest must not move until Render has finished `alembic upgrade head`.
+      #   1. push only :<tag>   2. Render deploy hook   3. wait for Render health == tag
+      #   4. push :latest -> deploy Worker -> set EXPECTED_VERSION
+      - name: Build and push versioned image to ghcr.io (not :latest yet)
+        env:
+          GITHUB_REF_NAME: ${{ github.ref_name }}
         run: |
           IMAGE="ghcr.io/noaraz/my-garmin-coach"
-          TAG="${{ github.ref_name }}"
           docker build -f Dockerfile.prod \
             --build-arg GOOGLE_CLIENT_ID="${{ secrets.GOOGLE_CLIENT_ID }}" \
-            -t "${IMAGE}:${TAG}" \
-            -t "${IMAGE}:latest" .
-          docker push "${IMAGE}:${TAG}"
-          docker push "${IMAGE}:latest"
+            -t "${IMAGE}:${GITHUB_REF_NAME}" .
+          docker push "${IMAGE}:${GITHUB_REF_NAME}"
 
       - name: Trigger Render deploy (runs alembic upgrade head)
         run: curl -f -X POST "${{ secrets.RENDER_DEPLOY_HOOK_URL }}"
+
+      - name: Wait for Render to serve the new version (migrations done)
+        # Dockerfile.prod CMD is `alembic upgrade head && uvicorn ...`, and Render only
+        # switches traffic once the new instance passes its health check, so a matching
+        # /api/v1/health version proves the shared Neon DB is migrated. If the migration
+        # fails, Render keeps serving the old version, this step times out, and :latest,
+        # the Worker and EXPECTED_VERSION are left untouched.
+        timeout-minutes: 25
+        env:
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+          RENDER_HEALTH_URL: https://my-garmin-coach.onrender.com/api/v1/health
+          WAIT_SECONDS: "1200"
+        run: |
+          EXPECTED="${GITHUB_REF_NAME#v}"
+          DEADLINE=$(( $(date +%s) + WAIT_SECONDS ))
+          while :; do
+            LIVE=$(curl -fsS --max-time 15 "${RENDER_HEALTH_URL}" | jq -r '.version // empty' 2>/dev/null || true)
+            if [ "${LIVE}" = "${EXPECTED}" ]; then
+              echo "Render is live on ${EXPECTED} — migrations are applied."
+              break
+            fi
+            if [ "$(date +%s)" -ge "${DEADLINE}" ]; then
+              echo "::error::Render did not report version ${EXPECTED} within ${WAIT_SECONDS}s (last seen: '${LIVE:-unreachable}'). Check Render logs — alembic upgrade head may have failed. :latest was NOT pushed; the Mini PC stays on the previous release."
+              exit 1
+            fi
+            echo "Render reports '${LIVE:-unreachable}', waiting for ${EXPECTED}..."
+            sleep 20
+          done
+
+      - name: Push :latest to ghcr.io (Watchtower on the Mini PC pulls this)
+        env:
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+        run: |
+          IMAGE="ghcr.io/noaraz/my-garmin-coach"
+          docker tag "${IMAGE}:${GITHUB_REF_NAME}" "${IMAGE}:latest"
+          docker push "${IMAGE}:latest"
 
       - name: Deploy Cloudflare Worker
         working-directory: deploy/cloudflare-worker
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         if: env.CLOUDFLARE_API_TOKEN != ''
+        # After the Render wait on purpose: the Worker ships with the release it routes
+        # for, so a release whose migration fails never changes routing either. Before
+        # EXPECTED_VERSION moves it keeps sending traffic to the (old) Mini PC, as it did.
         # Pinned: this step runs with CLOUDFLARE_API_TOKEN — never execute whatever
         # wrangler@latest is on npm. Bump deliberately.
         run: npx --yes wrangler@4.173.1 deploy
