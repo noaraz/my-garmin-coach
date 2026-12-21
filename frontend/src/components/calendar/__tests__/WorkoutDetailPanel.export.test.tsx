@@ -158,6 +158,18 @@ describe('WorkoutDetailPanel — ExportActivityButton', () => {
     expect(screen.getByRole('button', { name: 'Refresh from Garmin' }).style.minHeight).toBe('44px')
   })
 
+  it('matches the unplanned view Refresh button to Export on mobile (44px, 15px)', () => {
+    mockIsMobile.mockReturnValue(true)
+    render(
+      <MemoryRouter>
+        <WorkoutDetailPanel {...defaultProps} workout={null} activity={mockActivity} onRefreshActivity={noop} />
+      </MemoryRouter>,
+    )
+    const refresh = screen.getByRole('button', { name: 'Refresh from Garmin' })
+    expect(refresh.style.minHeight).toBe('44px')
+    expect(refresh.style.fontSize).toBe('15px')
+  })
+
   it('uses compact desktop sizing', () => {
     renderUnplanned()
     expect(exportButton().style.minHeight).toBe('')

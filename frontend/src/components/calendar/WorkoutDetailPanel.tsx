@@ -1166,7 +1166,7 @@ function WorkoutDetailUnplanned({
               padding: '8px 14px',
               color: 'var(--text-primary)',
               cursor: refreshing ? 'not-allowed' : 'pointer',
-              fontSize: '13px',
+              fontSize: isMobile ? '15px' : '13px',
               fontFamily: "'IBM Plex Sans Condensed', system-ui, sans-serif",
               opacity: refreshing ? 0.6 : 1,
               minHeight: isMobile ? '44px' : undefined,
