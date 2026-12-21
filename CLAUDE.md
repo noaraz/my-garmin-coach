@@ -187,7 +187,9 @@ Project slash commands in `.claude/commands/`:
 
 | Command | Description |
 |---------|-------------|
-| `/ship` | Full ship workflow: tests → code review → fix prompt → local test steps → update docs → open PR |
+| `/ship-pr` | Full ship workflow: tests → code review → fix prompt → local test steps → update docs → open PR |
+
+`/ship-pr` was renamed from `/ship` (2026-12-21) because Claude Code's built-in `/ship` hides a project command of the same name.
 | `/release` | Release workflow: pre-flight → tests → security review → version bump → tag → push (triggers GitHub Actions gate) |
 
 ## Workflow Patterns
@@ -458,7 +460,7 @@ Render preview containers run `alembic upgrade head` on every startup. The flow:
 
 Same principle applies to production: never rename a migration ID between releases.
 
-The `/ship` workflow runs the **migration-validator** agent (`.claude/agents/migration-validator.md`) which automatically detects renames via `git diff main --name-status` and blocks the PR with `[RISK: revision ID changed]`.
+The `/ship-pr` workflow runs the **migration-validator** agent (`.claude/agents/migration-validator.md`) which automatically detects renames via `git diff main --name-status` and blocks the PR with `[RISK: revision ID changed]`.
 
 **If a code review suggests renaming a migration ID** (e.g. non-hex prefix), reject the suggestion — Alembic revision IDs are arbitrary strings, not required to be hex.
 

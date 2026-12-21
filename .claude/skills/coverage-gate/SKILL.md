@@ -1,6 +1,6 @@
 ---
 name: coverage-gate
-description: Run backend and frontend test coverage and fail if below threshold. Integrated into /ship step 1. Claude invokes this automatically during ship workflow.
+description: Run backend and frontend test coverage and fail if below threshold. Integrated into /ship-pr step 1. Claude invokes this automatically during ship workflow.
 user-invocable: false
 ---
 
