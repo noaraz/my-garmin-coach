@@ -151,6 +151,48 @@ describe('tryRefreshToken', () => {
   })
 })
 
+describe('tryRefreshToken across tabs (Web Locks)', () => {
+  // Tabs share one refresh cookie. The backend accepts each rotated token only
+  // once inside its grace window, so tabs must refresh one at a time.
+  let request: ReturnType<typeof vi.fn>
+
+  function installLocks(beforeRun: () => void = () => {}) {
+    request = vi.fn(async (_name: string, cb: () => Promise<boolean>) => {
+      beforeRun()
+      return cb()
+    })
+    Object.defineProperty(navigator, 'locks', { value: { request }, configurable: true })
+  }
+
+  afterEach(() => {
+    delete (navigator as { locks?: unknown }).locks
+  })
+
+  it('tryRefreshToken_withLocks_refreshesInsideSharedLock', async () => {
+    installLocks()
+    localStorage.setItem('access_token', 'expired-token')
+    mockResponse({ access_token: 'fresh-token', token_type: 'bearer' })
+
+    const result = await tryRefreshToken()
+
+    expect(result).toBe(true)
+    expect(request).toHaveBeenCalledWith('garmincoach-auth-refresh', expect.any(Function))
+    expect(mockFetch).toHaveBeenCalledTimes(1)
+    expect(localStorage.getItem('access_token')).toBe('fresh-token')
+  })
+
+  it('tryRefreshToken_otherTabRefreshedWhileWaiting_skipsRequest', async () => {
+    localStorage.setItem('access_token', 'expired-token')
+    installLocks(() => localStorage.setItem('access_token', 'other-tab-token'))
+
+    const result = await tryRefreshToken()
+
+    expect(result).toBe(true)
+    expect(mockFetch).not.toHaveBeenCalled()
+    expect(localStorage.getItem('access_token')).toBe('other-tab-token')
+  })
+})
+
 describe('tryRefreshToken when the server is unavailable', () => {
   // A 5xx (e.g. Worker 504) or network error says nothing about the session:
   // the refresh may even have succeeded upstream. Never treat it as logged out.

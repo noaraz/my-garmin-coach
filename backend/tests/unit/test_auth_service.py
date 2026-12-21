@@ -268,6 +268,45 @@ class TestRefreshTokenReuseGrace:
         assert exc_info.value.status_code == 401
         assert (await self._record(successor_raw, db_session)).revoked is True
 
+    async def test_refresh_token_when_reused_within_grace_marks_grace_used(
+        self, db_session: AsyncSession
+    ) -> None:
+        old_raw, _, _ = await self._rotated_pair(db_session)
+
+        await auth_service.refresh_token(old_raw, db_session)
+        await db_session.commit()
+
+        assert (await self._record(old_raw, db_session)).grace_used_at is not None
+
+    async def test_refresh_token_when_reused_twice_within_grace_revokes_all(
+        self, db_session: AsyncSession
+    ) -> None:
+        # Single use: a copied token cannot mint unlimited sessions inside the
+        # window. The second reuse is treated as theft.
+        old_raw, successor_raw, _ = await self._rotated_pair(db_session)
+        _, grace_raw = await auth_service.refresh_token(old_raw, db_session)
+        await db_session.commit()
+
+        with pytest.raises(HTTPException) as exc_info:
+            await auth_service.refresh_token(old_raw, db_session)
+
+        assert exc_info.value.status_code == 401
+        assert (await self._record(successor_raw, db_session)).revoked is True
+        assert (await self._record(grace_raw, db_session)).revoked is True
+
+    async def test_refresh_token_when_grace_token_rotated_normally_succeeds(
+        self, db_session: AsyncSession
+    ) -> None:
+        old_raw, _, _ = await self._rotated_pair(db_session)
+        _, grace_raw = await auth_service.refresh_token(old_raw, db_session)
+        await db_session.commit()
+
+        access_token, next_raw = await auth_service.refresh_token(grace_raw, db_session)
+        await db_session.commit()
+
+        assert access_token
+        assert (await self._record(next_raw, db_session)).revoked is False
+
     async def test_refresh_token_when_reused_after_logout_revokes_all(
         self, db_session: AsyncSession
     ) -> None:
