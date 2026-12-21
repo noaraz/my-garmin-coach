@@ -20,7 +20,7 @@ class RefreshToken(SQLModel, table=True):
     # No DB-level FK on replaced_by_id: bulk token deletes stay order-independent.
     replaced_at: Optional[datetime] = Field(default=None)
     replaced_by_id: Optional[int] = Field(default=None)
-    # Set when the rotated token is reused inside the grace window: single use.
+    # Time of the latest reuse inside the grace window; the window slides from it.
     grace_used_at: Optional[datetime] = Field(default=None)
     created_at: datetime = Field(
         default_factory=lambda: datetime.now(timezone.utc).replace(tzinfo=None)
