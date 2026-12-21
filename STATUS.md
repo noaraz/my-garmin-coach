@@ -1,6 +1,6 @@
 # STATUS.md — GarminCoach Progress Tracker
 
-Last updated: 2026-12-21 — v1.11.1 release (post-deploy verification job)
+Last updated: 2026-12-21 — CI skips tests when no code changed
 
 ## In Progress
 
@@ -34,6 +34,15 @@ Last updated: 2026-12-21 — v1.11.1 release (post-deploy verification job)
 | Verified on Render preview (PR #121) — import, calendar, detail panel | ✅ |
 | Verified on a real watch (Forerunner 245) | ✅ |
 | 735 backend tests passing; 346 frontend tests passing | ✅ |
+
+---
+
+## CI: Skip Tests Without Code Changes (unreleased)
+
+| Task | Status |
+|------|--------|
+| `changes` job + `.github/scripts/ci-changes.py`: backend/frontend test jobs run only when their code changed; Markdown and app-version-only bumps skip | ✅ |
+| Checked against today's commits: #132/#134 bumps and #133 → both skipped; #129/#130/#131 → both run | ✅ |
 
 ---
 
