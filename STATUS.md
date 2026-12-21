@@ -1,6 +1,6 @@
 # STATUS.md — GarminCoach Progress Tracker
 
-Last updated: 2026-12-21 — post-deploy verification job
+Last updated: 2026-12-21 — v1.11.1 release (post-deploy verification job)
 
 ## In Progress
 
@@ -37,7 +37,15 @@ Last updated: 2026-12-21 — post-deploy verification job
 
 ---
 
-## Post-Deploy Verification Job (unreleased)
+## v1.11.1 Release ✅
+
+| Task | Status |
+|------|--------|
+| CI: automatic post-deploy verification job after every release (`verify-deploy.yml`) (#133) | ✅ |
+
+---
+
+## Post-Deploy Verification Job (v1.11.1)
 
 | Task | Status |
 |------|--------|
