@@ -330,6 +330,9 @@ async def export_activity(
     if data is None:
         raise HTTPException(status_code=404, detail="Activity not found")
 
+    # Persist before any error: garth may have refreshed the token even if the fetch failed.
+    await persist_refreshed_token(garmin, current_user.id, session)
+
     item = data["activities"][0]
     if "error" in item:
         raise HTTPException(
@@ -337,7 +340,6 @@ async def export_activity(
             detail="Garmin is temporarily unavailable — please try again later",
         )
 
-    await persist_refreshed_token(garmin, current_user.id, session)
     content = json.dumps(data, default=str, indent=2)
     filename = f"garmin-export-{item['date']}-{item['garmin_activity_id']}.json"
     return Response(

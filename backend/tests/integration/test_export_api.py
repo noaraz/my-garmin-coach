@@ -323,6 +323,23 @@ class TestExportActivityAPI:
         # Assert
         assert response.status_code == 502
 
+    async def test_export_activity_when_garmin_fails_still_persists_token(
+        self, session: AsyncSession
+    ) -> None:
+        # Arrange: garth may have refreshed the OAuth2 token before the fetch failed
+        act = _seed_activity(user_id=1)
+        session.add(act)
+        await session.commit()
+        garmin = self._garmin_ok()
+        garmin.get_activity.side_effect = GarminAdapterError("boom")
+        app = self._make_app(session, garmin)
+
+        # Act
+        await self._get(app, f"/api/v1/calendar/activities/{act.id}/export")
+
+        # Assert
+        garmin.dump_token.assert_called_once()
+
     async def test_export_activity_requires_garmin(self, session: AsyncSession) -> None:
         act = _seed_activity(user_id=1)
         session.add(act)
