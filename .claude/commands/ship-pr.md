@@ -1,4 +1,4 @@
-# /ship — Feature Ship Workflow
+# /ship-pr — Feature Ship Workflow
 
 Run this workflow when a feature is ready to ship. Follow the steps in order.
 

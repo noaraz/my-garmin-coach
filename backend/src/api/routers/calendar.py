@@ -314,3 +314,36 @@ async def export_activities(
         media_type="application/json",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
+
+
+@router.get("/activities/{activity_id}/export")
+async def export_activity(
+    activity_id: int,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+    garmin: SyncOrchestrator = Depends(_get_garmin_sync_service),
+) -> Response:
+    """Export one activity (summary + laps) as a JSON file, in the range-export layout."""
+    data = await export_service.build_activity_export(
+        session, current_user.id, garmin, activity_id
+    )
+    if data is None:
+        raise HTTPException(status_code=404, detail="Activity not found")
+
+    # Persist before any error: garth may have refreshed the token even if the fetch failed.
+    await persist_refreshed_token(garmin, current_user.id, session)
+
+    item = data["activities"][0]
+    if "error" in item:
+        raise HTTPException(
+            status_code=502,
+            detail="Garmin is temporarily unavailable — please try again later",
+        )
+
+    content = json.dumps(data, default=str, indent=2)
+    filename = f"garmin-export-{item['date']}-{item['garmin_activity_id']}.json"
+    return Response(
+        content=content,
+        media_type="application/json",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )

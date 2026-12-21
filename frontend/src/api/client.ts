@@ -287,24 +287,37 @@ export async function logoutAll(): Promise<void> {
   })
 }
 
-export async function exportActivities(start: string, end: string): Promise<void> {
+async function downloadJson(path: string, filename: string): Promise<void> {
   const token = localStorage.getItem('access_token')
   const authHeader: Record<string, string> = token
     ? { Authorization: `Bearer ${token}` }
     : {}
 
-  const res = await fetch(
-    `${BASE}/calendar/activities/export?start=${start}&end=${end}`,
-    { headers: { ...authHeader }, credentials: 'include' }
-  )
+  const res = await fetch(`${BASE}${path}`, { headers: { ...authHeader }, credentials: 'include' })
   if (!res.ok) throw new Error(`Export failed: ${res.status}`)
   const blob = await res.blob()
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
-  a.download = `garmin-export-${start}-${end}.json`
+  a.download = filename
   document.body.appendChild(a)
   a.click()
   document.body.removeChild(a)
   setTimeout(() => URL.revokeObjectURL(url), 100)
+}
+
+export function exportActivities(start: string, end: string): Promise<void> {
+  return downloadJson(
+    `/calendar/activities/export?start=${start}&end=${end}`,
+    `garmin-export-${start}-${end}.json`,
+  )
+}
+
+export function exportActivity(
+  activity: Pick<GarminActivity, 'id' | 'date' | 'garmin_activity_id'>,
+): Promise<void> {
+  return downloadJson(
+    `/calendar/activities/${activity.id}/export`,
+    `garmin-export-${activity.date}-${activity.garmin_activity_id}.json`,
+  )
 }

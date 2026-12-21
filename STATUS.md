@@ -4,6 +4,18 @@ Last updated: 2026-12-21 — refresh-token grace window is single use + cross-ta
 
 ## In Progress
 
+### Single-Activity Export (detail panel)
+
+| Task | Status |
+|------|--------|
+| Phase 0: docs | ✅ |
+| Backend: shared `_fetch_activity_export` helper + `GET /calendar/activities/{id}/export` (404 before Garmin, 502 on fetch failure, token persisted first) | ✅ |
+| Frontend API: `exportActivity()` + shared download helper | ✅ |
+| `ExportActivityButton` in the detail panel (completed + unplanned; desktop + mobile 44px targets) | ✅ |
+| Local browser check: desktop, 375px, 320px, light + dark | ✅ |
+| 784 backend tests passing; 364 frontend tests passing | ✅ |
+| Verified on Render preview | ⬜ |
+
 ### Strength Workouts + Multi-Workout Days (Plan Coach → Garmin)
 
 | Task | Status |

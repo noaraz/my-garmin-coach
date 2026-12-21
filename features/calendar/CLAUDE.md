@@ -26,6 +26,8 @@ Also add `Dockerfile.dev` and update `docker-compose.yml` to include frontend se
 
 Previously: `WorkoutCard` navigated to `/builder?id={workout_template_id}`. Now: "Edit in Builder" action is available inside the panel.
 
+**Garmin actions in the panel (added 2026-12-21)**: completed and unplanned views show "Refresh from Garmin" then "Export activity" (`ExportActivityButton`), stacked with an 8px gap. A planned, not-done workout never shows Export — there is no activity to export. On mobile both buttons are 44px tall with 15px text. TodayPage only shows not-completed workouts, so its panel never shows Export.
+
 ## Testing: `useNavigate` Requires a Router
 
 `CalendarPage` uses `useNavigate()` for the "Edit in Builder" action. Tests must wrap in `MemoryRouter`:

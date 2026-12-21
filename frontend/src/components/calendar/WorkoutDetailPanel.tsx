@@ -5,6 +5,7 @@ import { formatDateHeader, formatPace } from '../../utils/formatting'
 import { computeCompliance, plannedMetricsFor, type ComplianceLevel } from '../../utils/compliance'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { refreshActivity } from '../../api/client'
+import { ExportActivityButton } from './ExportActivityButton'
 
 // ---------------------------------------------------------------------------
 // Step rendering helpers
@@ -494,6 +495,7 @@ function WorkoutDetailCompleted({
   const [localNotes, setLocalNotes] = useState(workout.notes ?? '')
   const [saved, setSaved] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
+  const isMobile = useIsMobile()
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const durationSec = template?.estimated_duration_sec ?? computeDurationFromSteps(template?.steps)
@@ -821,9 +823,10 @@ function WorkoutDetailCompleted({
           </div>
         )}
 
-        {/* Refresh button */}
-        {onRefreshActivity && workout.activity && (
-          <div style={{ marginBottom: '8px' }}>
+        {/* Garmin actions: Refresh + Export */}
+        {workout.activity && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: isMobile ? '20px' : '8px' }}>
+            {onRefreshActivity && (
             <button
               onClick={async () => {
                 if (!workout.activity) return
@@ -847,13 +850,16 @@ function WorkoutDetailCompleted({
                 background: 'var(--bg-surface-2)',
                 color: 'var(--text-primary)',
                 fontFamily: "'IBM Plex Sans Condensed', system-ui, sans-serif",
-                fontSize: '13px',
                 cursor: refreshing ? 'not-allowed' : 'pointer',
                 opacity: refreshing ? 0.6 : 1,
+                minHeight: isMobile ? '44px' : undefined,
+                fontSize: isMobile ? '15px' : '13px',
               }}
             >
               {refreshing ? 'Refreshing\u2026' : 'Refresh from Garmin'}
             </button>
+            )}
+            <ExportActivityButton activity={workout.activity} />
           </div>
         )}
 
@@ -940,6 +946,7 @@ function WorkoutDetailUnplanned({
   onRefreshActivity?: (updated: GarminActivity) => void
 }) {
   const [refreshing, setRefreshing] = useState(false)
+  const isMobile = useIsMobile()
   const greyColor = 'var(--color-compliance-grey)'
 
   return (
@@ -1132,7 +1139,8 @@ function WorkoutDetailUnplanned({
           )}
         </div>
 
-        {/* Refresh button */}
+        {/* Garmin actions: Refresh + Export */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '16px', marginBottom: isMobile ? '20px' : 0 }}>
         {onRefreshActivity && (
           <button
             onClick={async () => {
@@ -1158,15 +1166,18 @@ function WorkoutDetailUnplanned({
               padding: '8px 14px',
               color: 'var(--text-primary)',
               cursor: refreshing ? 'not-allowed' : 'pointer',
-              fontSize: '13px',
+              fontSize: isMobile ? '15px' : '13px',
               fontFamily: "'IBM Plex Sans Condensed', system-ui, sans-serif",
               opacity: refreshing ? 0.6 : 1,
-              marginTop: '16px',
+              minHeight: isMobile ? '44px' : undefined,
+              justifyContent: 'center',
             }}
           >
             {refreshing ? 'Refreshing\u2026' : 'Refresh from Garmin'}
           </button>
         )}
+        <ExportActivityButton activity={activity} />
+        </div>
       </div>
     </div>
   )

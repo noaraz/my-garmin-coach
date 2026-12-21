@@ -18,7 +18,7 @@ Everything added to make Claude Code smarter and faster in this repo.
 | Check schema drift | `schema-sync` agent |
 | Audit dependencies | `dependency-auditor` agent |
 | Write E2E tests | `e2e-test-writer` agent |
-| Run the ship workflow | `/ship` |
+| Run the ship workflow | `/ship-pr` |
 | Create a migration | `/alembic-migration` |
 | Check API contract drift | `/api-contract-check` |
 | Check coverage | `/coverage-gate` |
@@ -180,7 +180,7 @@ Run after any backend schema change.
 
 ### /coverage-gate
 Runs backend (`pytest --cov`) and frontend (`vitest --coverage`) and fails if below threshold (80%).
-Integrated into `/ship` step 1 — runs automatically.
+Integrated into `/ship-pr` step 1 — runs automatically.
 
 ### /env-var-audit
 Audits env var drift across `config.py`, `.env.example`, `docker-compose.yml`, and `render.yaml`.
@@ -193,7 +193,7 @@ Scaffolds a new feature: creates `features/<name>/PLAN.md`, `features/<name>/CLA
 "/new-feature pace-predictor"
 ```
 
-### /ship
+### /ship-pr
 Full ship workflow:
 1. Run coverage gate
 2. Code review (5-agent)

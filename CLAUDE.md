@@ -187,7 +187,9 @@ Project slash commands in `.claude/commands/`:
 
 | Command | Description |
 |---------|-------------|
-| `/ship` | Full ship workflow: tests → code review → fix prompt → local test steps → update docs → open PR |
+| `/ship-pr` | Full ship workflow: tests → code review → fix prompt → local test steps → update docs → open PR |
+
+`/ship-pr` was renamed from `/ship` (2026-12-21) because Claude Code's built-in `/ship` hides a project command of the same name.
 | `/release` | Release workflow: pre-flight → tests → security review → version bump → tag → push (triggers GitHub Actions gate) |
 
 ## Workflow Patterns
@@ -394,6 +396,7 @@ const hasDistance = distanceM   != null && distanceM   > 0
 - **formatPace**: Already exists in `frontend/src/utils/formatting.ts` — `formatPace(secPerKm)` → `"6:00/km"`
 - **Panel close**: X button, click backdrop, Escape key — all handled in `WorkoutDetailPanel.tsx`
 - **`onSync` always wired, no `garminConnected` guard**: Pass `onSync` unconditionally — the API returns an error if Garmin is not connected; the panel swallows it silently and re-enables the button via `finally`. Gating on `garminConnected` hides the button while context is loading (`null`).
+- **`ExportActivityButton`**: rendered only for finished activities (completed view when `workout.activity`, and unplanned view) — never for a planned, not-done workout. Always shown (no `garminConnected` guard); errors render inline with `role="alert"`. Mobile: full width, `minHeight: 44px`, `15px` text.
 - **`syncOneWorkout(id)` in `useCalendar`**: calls `POST /api/v1/sync/{id}`, refetches calendar range, returns `SyncStatusItem { id, date, sync_status, garmin_workout_id }`. Patch `selectedWorkout` separately after the call — the refetched `workouts[]` array does not auto-update `selectedWorkout`.
 
 ## Alembic + SQLite Gotchas (added 2026-03-17)
@@ -458,7 +461,7 @@ Render preview containers run `alembic upgrade head` on every startup. The flow:
 
 Same principle applies to production: never rename a migration ID between releases.
 
-The `/ship` workflow runs the **migration-validator** agent (`.claude/agents/migration-validator.md`) which automatically detects renames via `git diff main --name-status` and blocks the PR with `[RISK: revision ID changed]`.
+The `/ship-pr` workflow runs the **migration-validator** agent (`.claude/agents/migration-validator.md`) which automatically detects renames via `git diff main --name-status` and blocks the PR with `[RISK: revision ID changed]`.
 
 **If a code review suggests renaming a migration ID** (e.g. non-hex prefix), reject the suggestion — Alembic revision IDs are arbitrary strings, not required to be hex.
 
@@ -587,6 +590,9 @@ render(<CalendarPage />)
 
 Add this wrapper whenever a component or any of its children uses `useNavigate`, `useParams`, `useLocation`, etc.
 
+### Node 25+ breaks `localStorage` in Vitest (added 2026-12-21)
+The project targets Node 20 (Dockerfiles, CI). On Node 25+ the built-in Web Storage `localStorage` shadows jsdom's and is unusable without a file, so every test touching it fails with `Cannot read properties of undefined (reading 'clear')`. Locally on a newer Node, run `NODE_OPTIONS=--no-webstorage npx vitest run`.
+
 ### `window.matchMedia` not available in jsdom (added 2026-03-19)
 jsdom doesn't implement `matchMedia`. A global stub is in `frontend/src/tests/setup.ts` (default: `matches: false` = light mode). Override per-test before rendering:
 
@@ -660,7 +666,7 @@ Instead, create a local venv:
 
 ```bash
 cd backend
-/Users/noa.raz/.pyenv/versions/3.11.3/bin/python -m venv .venv
+python3.11 -m venv .venv   # any 3.11+ interpreter, e.g. /opt/homebrew/bin/python3.11 (the old pyenv path may not exist)
 .venv/bin/pip install -e ".[dev]"
 .venv/bin/pytest tests/ -v --cov=src --cov-report=term-missing
 .venv/bin/ruff check src/ tests/
@@ -955,6 +961,11 @@ CSS polish pass — the app is built desktop-first. Key breakpoints needed for c
 
 ---
 
+### Export downloads: refresh the token on 401
+`downloadJson()` in `frontend/src/api/client.ts` (used by the toolbar Export JSON and the detail panel's Export activity button) calls `fetch` directly, so it skips the 401 → `tryRefreshToken()` → retry in `request()`. After the 30-min access token expires, Export shows "Export failed — retry" (with misleading "check your connection" advice) until the page is reloaded. Fix: on 401, call `tryRefreshToken()` once (the singleton refresh promise) and retry the download; add a client test for 401 → refresh → successful download. Found in the PR #129 review (2026-12-21).
+
+---
+
 ### Rate Limiting on Auth Routes
 Add `slowapi` (or similar) to limit `/api/v1/auth/login` and `/api/v1/auth/register` to e.g. 10 req/min per IP. Required before making the app publicly accessible.
 
@@ -997,4 +1008,5 @@ async def export_resource(
 - **Service layer** — business logic in a service function, not the route handler
 - **DB before Garmin** — query DB first, commit/close session work, then make external API calls
 - **Parallel external calls** — `asyncio.gather()` + `asyncio.Semaphore(5)` for concurrent Garmin calls
+- **Single-item exports reuse the range export's per-item helper** (`_fetch_activity_export` in `export_service.py`) — never copy the fetch logic. Look up + ownership-check the row (404 for missing *and* not-owned) **before** any Garmin call. A failed Garmin fetch returns **502**, never a file holding only an `error` item (the range export keeps per-item `error` entries — that stays).
 - **`json.dumps(..., default=str)`** — handles datetime/date serialization automatically

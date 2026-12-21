@@ -31,6 +31,7 @@
 - `--bottom-sheet-radius: 16px` — same
 - `.mobile-page-content` — class for scrollable containers needing bottom padding above tab bar
 - `.workout-detail-panel-mobile` — **60vh** bottom sheet for WorkoutDetailPanel (NOT 75vh)
+- **Panel action buttons on mobile** (e.g. `ExportActivityButton`): full width, `minHeight: 44px`, `15px` text, stacked with an 8px gap; errors inline under the button (no modal over the sheet — it would stack above z-index 300)
 
 ## WorkoutDetailPanel field names (CRITICAL)
 - `ScheduledWorkout.date` (NOT `scheduled_date`)
