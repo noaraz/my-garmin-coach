@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import date
 from unittest.mock import AsyncMock, MagicMock
 
+from src.db.models import GarminActivity
 from src.garmin.adapter_protocol import GarminAdapterError
 from src.services.export_service import export_service
 
@@ -158,3 +159,78 @@ class TestExportService:
         assert result["activities"] == []
         garmin.get_activity.assert_not_called()
         garmin.get_activity_splits.assert_not_called()
+
+
+def _owned_activity(user_id: int = 1) -> GarminActivity:
+    return GarminActivity(
+        id=1,
+        user_id=user_id,
+        garmin_activity_id="123456",
+        name="Morning Run",
+        date=date(2026, 1, 15),
+        activity_type="running",
+        distance_m=5000.0,
+        duration_sec=1500.0,
+    )
+
+
+class TestBuildActivityExport:
+    async def test_build_activity_export_returns_single_item_shape(self):
+        # Arrange
+        session = AsyncMock()
+        session.get.return_value = _owned_activity()
+        garmin = MagicMock()
+        garmin.get_activity.return_value = {"activityId": "123456", "distance": 5000.0}
+        garmin.get_activity_splits.return_value = [{"lapIndex": 0}, {"lapIndex": 1}]
+
+        # Act
+        result = await export_service.build_activity_export(session, 1, garmin, 1)
+
+        # Assert
+        assert result is not None
+        assert result["date_range"] == {"start": "2026-01-15", "end": "2026-01-15"}
+        assert len(result["activities"]) == 1
+        assert result["activities"][0]["garmin_activity_id"] == "123456"
+        assert len(result["activities"][0]["laps"]) == 2
+        assert "exported_at" in result
+
+    async def test_build_activity_export_when_not_owned_returns_none_without_garmin_call(self):
+        # Arrange
+        session = AsyncMock()
+        session.get.return_value = _owned_activity(user_id=2)
+        garmin = MagicMock()
+
+        # Act
+        result = await export_service.build_activity_export(session, 1, garmin, 1)
+
+        # Assert
+        assert result is None
+        garmin.get_activity.assert_not_called()
+        garmin.get_activity_splits.assert_not_called()
+
+    async def test_build_activity_export_when_missing_returns_none(self):
+        # Arrange
+        session = AsyncMock()
+        session.get.return_value = None
+        garmin = MagicMock()
+
+        # Act
+        result = await export_service.build_activity_export(session, 1, garmin, 9999)
+
+        # Assert
+        assert result is None
+        garmin.get_activity.assert_not_called()
+
+    async def test_build_activity_export_when_fetch_fails_returns_error_item(self):
+        # Arrange
+        session = AsyncMock()
+        session.get.return_value = _owned_activity()
+        garmin = MagicMock()
+        garmin.get_activity.side_effect = GarminAdapterError("boom")
+
+        # Act
+        result = await export_service.build_activity_export(session, 1, garmin, 1)
+
+        # Assert
+        assert result is not None
+        assert result["activities"][0]["error"] == "fetch_failed"
