@@ -17,9 +17,10 @@ const BASE = '/api/v1'
 
 // Singleton promise: if a refresh is already in flight, all callers share it.
 // Prevents concurrent 401s from each independently rotating the token. The
-// backend tolerates ONE reuse of a just-rotated token within 60s (grace window,
-// kept for client retries after a Worker 504); any other reuse triggers theft
-// detection (revoke-all).
+// backend tolerates reuse of a just-rotated token only within 60s of its last
+// reuse (grace window, kept for client retries after a Worker 504), and each
+// reuse replaces the token the previous one issued; any other reuse of a
+// revoked token triggers theft detection (revoke-all).
 let _refreshPromise: Promise<boolean> | null = null
 
 // Tabs share one refresh cookie, so they must not refresh at the same time
@@ -28,6 +29,11 @@ let _refreshPromise: Promise<boolean> | null = null
 // across tabs; a tab that waited re-checks localStorage, since the tab ahead
 // of it may already have stored a fresh access token.
 const REFRESH_LOCK = 'garmincoach-auth-refresh'
+
+// A refresh holds that lock, so it must not hang: a stalled request (dead
+// connection after sleep) would block every tab's refresh. Above the Worker's
+// 30s write timeout, so a slow-but-alive request still gets its 504 first.
+const REFRESH_TIMEOUT_MS = 35_000
 
 /** The refresh endpoint could not be reached (5xx / network). Says nothing
  * about whether the session is still valid — callers must not log out. */
@@ -60,15 +66,21 @@ async function _refreshAcrossTabs(): Promise<boolean> {
 // RefreshUnavailableError when the server is unreachable or returns 5xx twice.
 async function _doRefresh(attempt = 1): Promise<boolean> {
   let res: Response
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), REFRESH_TIMEOUT_MS)
   try {
     res = await fetch(`${BASE}/auth/refresh`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
+      signal: controller.signal,
     })
   } catch {
+    // Network error or timeout: like a 5xx, the refresh may have been applied.
     if (attempt < 2) return _doRefresh(attempt + 1)
     throw new RefreshUnavailableError()
+  } finally {
+    clearTimeout(timer)
   }
 
   if (res.status >= 500) {
