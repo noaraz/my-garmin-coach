@@ -17,9 +17,17 @@ const BASE = '/api/v1'
 
 // Singleton promise: if a refresh is already in flight, all callers share it.
 // Prevents concurrent 401s from each independently rotating the token. The
-// backend tolerates reuse of a just-rotated token for 60s (grace window), but
-// a second rotation outside that window triggers theft detection (revoke-all).
+// backend tolerates ONE reuse of a just-rotated token within 60s (grace window,
+// kept for client retries after a Worker 504); any other reuse triggers theft
+// detection (revoke-all).
 let _refreshPromise: Promise<boolean> | null = null
+
+// Tabs share one refresh cookie, so they must not refresh at the same time
+// (e.g. several restored tabs mounting with an expired token): the backend
+// would see the same rotated token more than once. A Web Lock serialises them
+// across tabs; a tab that waited re-checks localStorage, since the tab ahead
+// of it may already have stored a fresh access token.
+const REFRESH_LOCK = 'garmincoach-auth-refresh'
 
 /** The refresh endpoint could not be reached (5xx / network). Says nothing
  * about whether the session is still valid — callers must not log out. */
@@ -32,8 +40,20 @@ export class RefreshUnavailableError extends Error {
 
 export async function tryRefreshToken(): Promise<boolean> {
   if (_refreshPromise) return _refreshPromise
-  _refreshPromise = _doRefresh().finally(() => { _refreshPromise = null })
+  _refreshPromise = _refreshAcrossTabs().finally(() => { _refreshPromise = null })
   return _refreshPromise
+}
+
+async function _refreshAcrossTabs(): Promise<boolean> {
+  const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined
+  if (!locks) return _doRefresh()  // very old browsers: per-tab singleton only
+
+  const tokenBefore = localStorage.getItem('access_token')
+  return locks.request(REFRESH_LOCK, async () => {
+    const tokenNow = localStorage.getItem('access_token')
+    if (tokenNow && tokenNow !== tokenBefore) return true  // another tab refreshed
+    return _doRefresh()
+  })
 }
 
 // Resolves true (refreshed) or false (session invalid: 4xx). Throws

@@ -8,7 +8,7 @@ from typing import Any
 import httpx
 from fastapi import HTTPException
 from sqlalchemy import delete, update
-from sqlmodel import select
+from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from src.auth.jwt import create_access_token, hash_token
@@ -232,24 +232,28 @@ async def refresh_token(
     if record is None:
         raise HTTPException(status_code=401, detail="Invalid refresh token")
 
-    # Case 2a: Rotated moments ago — a benign race (two tabs refreshing at once,
-    # or a proxy replaying the request). Issue a fresh token instead of treating
-    # it as theft, but only while the token that replaced it is still live:
-    # logout, logout-all and theft revoke-all revoke the successor and so close
-    # the window. Logged-out tokens have no replaced_at and never qualify.
-    # Expiry is not re-checked here: rotation only happens on unexpired tokens,
-    # so a token in its grace window is at most 60s past expiry.
+    # Case 2a: Rotated moments ago — a benign race (a proxy or client retrying
+    # after a timeout; tabs coordinate via a Web Lock in the frontend). Issue a
+    # fresh token instead of treating it as theft, but only while the token that
+    # replaced it is still live (logout, logout-all and theft revoke-all revoke
+    # the successor and so close the window), and only ONCE per rotated token:
+    # a second reuse falls through to theft detection, so a copied token cannot
+    # mint unlimited sessions inside the window. Logged-out tokens have no
+    # replaced_at and never qualify. Expiry is not re-checked here: rotation
+    # only happens on unexpired tokens, so a token in its grace window is at
+    # most 60s past expiry.
     now = datetime.now(timezone.utc).replace(tzinfo=None)
     if (
         record.revoked
         and record.replaced_at is not None
         and now - record.replaced_at <= timedelta(seconds=REFRESH_REUSE_GRACE_SECONDS)
         and await _successor_is_live(record, session)
+        and await _claim_grace_use(record, now, session)
     ):
         user = await session.get(User, record.user_id)
         if user is None or not user.is_active:
             raise HTTPException(status_code=401, detail="User not found or inactive")
-        logger.info(
+        logger.warning(
             f"Rotated refresh token reused within grace window for user_id={record.user_id}"
         )
         new_raw_token = await create_refresh_token_record(user.id, session)
@@ -340,6 +344,25 @@ async def rotate_refresh_token(
     old_record.replaced_by_id = new_record.id
     session.add(old_record)
     return raw_token
+
+
+async def _claim_grace_use(
+    record: RefreshToken, now: datetime, session: AsyncSession
+) -> bool:
+    """Atomically mark the grace window used. False if it was already used.
+
+    A conditional UPDATE (not read-then-write) so two concurrent reuses cannot
+    both win. Not committed here — the router's single commit persists it.
+    """
+    result = await session.execute(
+        update(RefreshToken)
+        .where(
+            col(RefreshToken.id) == record.id,
+            col(RefreshToken.grace_used_at).is_(None),
+        )
+        .values(grace_used_at=now)
+    )
+    return result.rowcount == 1
 
 
 async def _successor_is_live(record: RefreshToken, session: AsyncSession) -> bool:
