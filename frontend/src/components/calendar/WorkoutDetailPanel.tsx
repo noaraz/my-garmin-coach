@@ -850,9 +850,10 @@ function WorkoutDetailCompleted({
                 background: 'var(--bg-surface-2)',
                 color: 'var(--text-primary)',
                 fontFamily: "'IBM Plex Sans Condensed', system-ui, sans-serif",
-                fontSize: '13px',
                 cursor: refreshing ? 'not-allowed' : 'pointer',
                 opacity: refreshing ? 0.6 : 1,
+                minHeight: isMobile ? '44px' : undefined,
+                fontSize: isMobile ? '15px' : '13px',
               }}
             >
               {refreshing ? 'Refreshing\u2026' : 'Refresh from Garmin'}

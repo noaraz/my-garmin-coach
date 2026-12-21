@@ -148,6 +148,16 @@ describe('WorkoutDetailPanel — ExportActivityButton', () => {
     expect(exportButton().style.fontSize).toBe('15px')
   })
 
+  it('gives the completed view Refresh button the same 44px touch target on mobile', () => {
+    mockIsMobile.mockReturnValue(true)
+    render(
+      <MemoryRouter>
+        <WorkoutDetailPanel {...defaultProps} workout={completedWorkout} onRefreshActivity={noop} />
+      </MemoryRouter>,
+    )
+    expect(screen.getByRole('button', { name: 'Refresh from Garmin' }).style.minHeight).toBe('44px')
+  })
+
   it('uses compact desktop sizing', () => {
     renderUnplanned()
     expect(exportButton().style.minHeight).toBe('')
