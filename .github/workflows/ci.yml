@@ -5,8 +5,31 @@ on:
     branches: [main]
 
 jobs:
+  # Skip test jobs when a PR changes no real code: Markdown-only changes, and
+  # release bumps that only move the app version in frontend/package*.json.
+  # Rules: .github/scripts/ci-changes.py. No required status checks on main, so
+  # a skipped job never blocks merging.
+  changes:
+    name: Detect code changes
+    runs-on: ubuntu-latest
+    outputs:
+      backend: ${{ steps.detect.outputs.backend }}
+      frontend: ${{ steps.detect.outputs.frontend }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # base commit needed for the diff
+
+      - name: Detect
+        id: detect
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 .github/scripts/ci-changes.py "${BASE_SHA}" HEAD | tee -a "$GITHUB_OUTPUT"
+
   backend:
     name: Backend tests
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -41,6 +64,8 @@ jobs:
 
   frontend:
     name: Frontend tests + build
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

@@ -218,7 +218,7 @@ Release workflow:
 
 | Workflow | File | Trigger | What it does |
 |---|---|---|---|
-| CI | `.github/workflows/ci.yml` | push / PR | pytest, pip-audit, vitest, npm audit |
+| CI | `.github/workflows/ci.yml` | PR | pytest, pip-audit, vitest, npm audit; each test job only when its code changed (`.github/scripts/ci-changes.py`: Markdown and version-only bumps skip) |
 | Release | `.github/workflows/release.yml` | tag `v*.*.*` | tests + security → approval gate → GitHub Release → Render deploy (migrations) → `:latest` + Worker + Mini PC → verify |
 | Verify deploy | `.github/workflows/verify-deploy.yml` | end of Release, or manual run | Render version, Worker `EXPECTED_VERSION`, Mini PC serving the version, app shell loads |
 | Preview DB Isolation | `.github/workflows/preview-db-isolation.yml` | PR open/push/close | Creates Neon branch `preview/pr-{N}`, injects `DATABASE_URL` into Render preview service, triggers deploy. Deletes branch on PR close. |

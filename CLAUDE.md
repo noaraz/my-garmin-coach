@@ -786,6 +786,7 @@ See `features/garmin-sync/CLAUDE.md` for Akamai bot detection, fingerprint rotat
 
 ## CI Troubleshooting (added 2026-03-26)
 
+- **CI skips tests when no code changed (added 2026-12-21)**: the `changes` job runs `.github/scripts/ci-changes.py` (base SHA vs HEAD). Markdown-only PRs and release bumps that only move the app `version` in `frontend/package*.json` skip both test jobs; any other `backend/` or `frontend/` change runs its job, and editing `ci.yml` or the script runs both. Safe because `main` has no required status checks. The Release workflow's tests on tags always run.
 - **CI not triggering on a PR**: GitHub Actions `pull_request` fires on `opened`, `synchronize`, `reopened`. If no run appears, push a new commit to trigger `synchronize` — close/reopen is unreliable. Check Actions minutes at github.com/settings/billing if runs silently skip.
 - **New pip-audit CVE**: Add `--ignore-vuln CVE-XXXX-YYYY` to `.github/workflows/ci.yml` with a comment explaining the vuln. Only ignore when no fix version exists.
 
