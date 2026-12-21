@@ -223,6 +223,29 @@ describe('tryRefreshToken when the server is unavailable', () => {
     await expect(tryRefreshToken()).rejects.toBeInstanceOf(RefreshUnavailableError)
   })
 
+  it('tryRefreshToken_requestHangs_timesOutAndThrowsUnavailable', async () => {
+    // A hung refresh holds the cross-tab lock: it must end so other tabs can go on.
+    vi.useFakeTimers()
+    try {
+      mockFetch.mockImplementation((_url: string, init: RequestInit) =>
+        new Promise((_resolve, reject) => {
+          init.signal?.addEventListener('abort', () =>
+            reject(new DOMException('The operation was aborted.', 'AbortError')),
+          )
+        }),
+      )
+
+      const result = tryRefreshToken()
+      const assertion = expect(result).rejects.toBeInstanceOf(RefreshUnavailableError)
+      await vi.advanceTimersByTimeAsync(2 * 35_000)
+
+      await assertion
+      expect(mockFetch).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('client_401_refreshUnavailable_keepsTokenAndDoesNotRedirect', async () => {
     localStorage.setItem('access_token', 'old-token')
     mockResponse({ detail: 'Unauthorized' }, 401)

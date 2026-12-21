@@ -232,23 +232,25 @@ async def refresh_token(
     if record is None:
         raise HTTPException(status_code=401, detail="Invalid refresh token")
 
-    # Case 2a: Rotated moments ago — a benign race (a proxy or client retrying
-    # after a timeout; tabs coordinate via a Web Lock in the frontend). Issue a
-    # fresh token instead of treating it as theft, but only while the token that
-    # replaced it is still live (logout, logout-all and theft revoke-all revoke
-    # the successor and so close the window), and only ONCE per rotated token:
-    # a second reuse falls through to theft detection, so a copied token cannot
-    # mint unlimited sessions inside the window. Logged-out tokens have no
-    # replaced_at and never qualify. Expiry is not re-checked here: rotation
-    # only happens on unexpired tokens, so a token in its grace window is at
-    # most 60s past expiry.
+    # Case 2a: Rotated moments ago — a benign race: a response lost to a proxy
+    # timeout (Worker 504) leaves the browser holding the old token, and it
+    # retries. Issue a fresh token instead of treating it as theft, while:
+    #  - the token last issued for it is still live: logout-all and theft
+    #    revoke-all close the window, and so does the client rotating that token
+    #    (it got the response, so a later reuse is not a lost-response retry);
+    #  - the latest reuse was under REFRESH_REUSE_GRACE_SECONDS ago. The window
+    #    slides with each reuse because a retry chain (30s timeout, retry, 30s
+    #    timeout, next request) outlasts a fixed 60s.
+    # Each reuse revokes the token the previous reuse issued, so a copied token
+    # never holds more than one live grace token (plus the original successor).
+    # Logged-out tokens have no replaced_at and never qualify.
     now = datetime.now(timezone.utc).replace(tzinfo=None)
+    last_use = record.grace_used_at or record.replaced_at
     if (
         record.revoked
-        and record.replaced_at is not None
-        and now - record.replaced_at <= timedelta(seconds=REFRESH_REUSE_GRACE_SECONDS)
+        and last_use is not None
+        and now - last_use <= timedelta(seconds=REFRESH_REUSE_GRACE_SECONDS)
         and await _successor_is_live(record, session)
-        and await _claim_grace_use(record, now, session)
     ):
         user = await session.get(User, record.user_id)
         if user is None or not user.is_active:
@@ -256,7 +258,8 @@ async def refresh_token(
         logger.warning(
             f"Rotated refresh token reused within grace window for user_id={record.user_id}"
         )
-        new_raw_token = await create_refresh_token_record(user.id, session)
+        new_raw_token, new_record = await _new_refresh_token(user.id, session)
+        await _reissue_grace_token(record, new_record, now, session)
         access_token = create_access_token(user.id, user.email, user.is_admin)
         return (access_token, new_raw_token)
 
@@ -346,23 +349,38 @@ async def rotate_refresh_token(
     return raw_token
 
 
-async def _claim_grace_use(
-    record: RefreshToken, now: datetime, session: AsyncSession
-) -> bool:
-    """Atomically mark the grace window used. False if it was already used.
+async def _reissue_grace_token(
+    record: RefreshToken,
+    new_record: RefreshToken,
+    now: datetime,
+    session: AsyncSession,
+) -> None:
+    """Point the reused token at its new grace token and revoke the previous one.
 
-    A conditional UPDATE (not read-then-write) so two concurrent reuses cannot
-    both win. Not committed here — the router's single commit persists it.
+    The first reuse keeps the original successor live (the client may hold it, as
+    with two tabs racing); later reuses revoke the grace token they replace.
+    The pointer moves with a conditional UPDATE, so if two reuses race only one
+    wins; the loser gets a 401 and its new token is rolled back with the request.
+    Not committed here — the router's single commit persists it.
     """
+    previous_id = record.replaced_by_id
+    first_reuse = record.grace_used_at is None
     result = await session.execute(
         update(RefreshToken)
         .where(
             col(RefreshToken.id) == record.id,
-            col(RefreshToken.grace_used_at).is_(None),
+            col(RefreshToken.replaced_by_id) == previous_id,
         )
-        .values(grace_used_at=now)
+        .values(replaced_by_id=new_record.id, grace_used_at=now)
     )
-    return result.rowcount == 1
+    if result.rowcount != 1:
+        raise HTTPException(status_code=401, detail="Invalid refresh token")
+    if not first_reuse:
+        await session.execute(
+            update(RefreshToken)
+            .where(col(RefreshToken.id) == previous_id)
+            .values(revoked=True)
+        )
 
 
 async def _successor_is_live(record: RefreshToken, session: AsyncSession) -> bool:
