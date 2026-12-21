@@ -1,6 +1,6 @@
 # STATUS.md — GarminCoach Progress Tracker
 
-Last updated: 2026-12-21 — release workflow waits for Render migrations before the Mini PC updates
+Last updated: 2026-12-21 — refresh-token grace window is single use + cross-tab refresh lock
 
 ## In Progress
 
@@ -22,6 +22,17 @@ Last updated: 2026-12-21 — release workflow waits for Render migrations before
 | Verified on Render preview (PR #121) — import, calendar, detail panel | ✅ |
 | Verified on a real watch (Forerunner 245) | ✅ |
 | 735 backend tests passing; 346 frontend tests passing | ✅ |
+
+---
+
+## Refresh Token Grace Hardening (unreleased)
+
+| Task | Status |
+|------|--------|
+| Backend: reuse grace window is single use per rotated token (`refreshtoken.grace_used_at`, migration `j5d6e7f8a901`, atomic conditional UPDATE); second reuse → theft detection; grace use logged at WARNING | ✅ |
+| Frontend: cross-tab Web Lock around `/auth/refresh` so restored tabs don't reuse the same cookie; waiting tab skips the request if another tab already refreshed | ✅ |
+| 777 backend tests, 353 frontend tests passing | ✅ |
+| Verify in production on next `/release` (multi-tab restore stays signed in) | ⏳ |
 
 ---
 
