@@ -234,7 +234,7 @@ After pushing, print:
 The tag push from step 6 triggers the Release workflow. The pipeline pauses for your approval after tests:
 
 ```
-security-and-tests → [APPROVAL GATE] → create-release → deploy (ghcr :tag → Render → wait for Render health → :latest + Worker + Mini PC)
+security-and-tests → [APPROVAL GATE] → create-release → deploy (ghcr :tag → Render → wait for Render health → :latest + Worker + Mini PC) → verify
 ```
 
 **What happens:**
@@ -272,13 +272,18 @@ If the deploy hook isn't set up yet:
 
 ## 11. Post-Deploy Verification
 
-After Render and the Mini PC complete the update:
+The release workflow's last job, **Verify deploy** (`.github/workflows/verify-deploy.yml`), checks automatically:
+Render `/api/v1/health` reports the version → the Worker's `EXPECTED_VERSION` is the version → the Worker's `/api/v1/health` is `X-Served-By: minipc` on the version (waits up to 20 min for Watchtower) → the app shell loads through the Worker.
+A failure emails you; the release is still live (Render serves it), it just needs a look. On a Mini PC failure the job prints the Worker's heartbeat (`online`, `local_version`, `last_error`).
+Re-run it any time from **Actions → Verify deploy → Run workflow** (empty version = latest release).
 
-> - [ ] Check `curl -s https://garmincoach.onrender.com/api/v1/health` returns `{"status":"ok","version":"<VERSION without v>"}`
-> - [ ] Check `curl -i -s $CLOUDFLARE_WORKER_URL/api/v1/health` returns `{"status":"ok","version":"<VERSION without v>"}` and `X-Served-By: minipc` (once Mini PC Watchtower pulls the new image)
-> - [ ] Mini PC: `ssh minipc "docker logs garmincoach-watchtower-1 --tail 5"` shows `Scanned=1 Updated=1` for this release (`Scanned=0` means the label filter is broken; see `features/infrastructure/CLAUDE.md`)
-> - [ ] Visit production URL — app loads and sidebar shows `v<VERSION>` (not `-dev` suffix, not a stale version number)
-> - [ ] Login works
+```bash
+gh run list --workflow "Verify deploy" --limit 1   # or open the Release run's "Verify deploy" job
+```
+
+Still manual:
+> - [ ] Login works (Google OAuth can't be automated) and the sidebar shows `v<VERSION>`
+> - [ ] Only if Verify deploy failed on the Mini PC step: `ssh minipc "docker logs garmincoach-watchtower-1 --tail 20"` (`Scanned=0` means the label filter is broken; see `features/infrastructure/CLAUDE.md`). Needs the home network.
 > - [ ] If first deploy: create admin user via Render Shell (see below)
 > - [ ] If Garmin was connected: reconnect in Settings (HKDF change invalidated old tokens)
 

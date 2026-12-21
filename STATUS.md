@@ -1,6 +1,6 @@
 # STATUS.md — GarminCoach Progress Tracker
 
-Last updated: 2026-12-21 — v1.11.0 release (single-activity export + stay signed in across tabs)
+Last updated: 2026-12-21 — post-deploy verification job
 
 ## In Progress
 
@@ -34,6 +34,17 @@ Last updated: 2026-12-21 — v1.11.0 release (single-activity export + stay sign
 | Verified on Render preview (PR #121) — import, calendar, detail panel | ✅ |
 | Verified on a real watch (Forerunner 245) | ✅ |
 | 735 backend tests passing; 346 frontend tests passing | ✅ |
+
+---
+
+## Post-Deploy Verification Job (unreleased)
+
+| Task | Status |
+|------|--------|
+| `.github/workflows/verify-deploy.yml` (reusable + manual): Render version, Worker `EXPECTED_VERSION`, Mini PC serving the version via the Worker (up to 20 min), app shell loads | ✅ |
+| `release.yml`: `verify` job after `deploy`; `/release` step 11 now relies on it (login stays manual) | ✅ |
+| Check scripts run by hand against production for v1.11.0 — all pass | ✅ |
+| First run inside the Release workflow on the next `/release` | ⏳ |
 
 ---
 

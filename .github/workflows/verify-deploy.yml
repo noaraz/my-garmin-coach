@@ -1,0 +1,115 @@
+name: Verify deploy
+
+# Post-deploy checks for a release: Render serves the version, the Worker expects
+# it, the Mini PC (via Watchtower) is updated and serving traffic, and the app loads.
+# Runs automatically at the end of release.yml; run it by hand from the Actions tab
+# to re-check a release (e.g. after the Mini PC was offline during the rollout).
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: "Release tag, e.g. v1.11.0"
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release tag, e.g. v1.11.0 (empty = latest tag)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify production deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      RENDER_URL: https://my-garmin-coach.onrender.com
+      WORKER_URL: ${{ secrets.CLOUDFLARE_WORKER_URL }}
+      INPUT_VERSION: ${{ inputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Resolve version
+        run: |
+          VERSION="${INPUT_VERSION}"
+          if [ -z "${VERSION}" ]; then
+            VERSION=$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" -q .tag_name)
+          fi
+          EXPECTED="${VERSION#v}"
+          if [ -z "${EXPECTED}" ]; then
+            echo "::error::Could not resolve a version to verify"; exit 1
+          fi
+          echo "EXPECTED=${EXPECTED}" >> "$GITHUB_ENV"
+          echo "Verifying production is on ${EXPECTED}"
+
+      - name: Render serves the release
+        run: |
+          # Render free tier may be cold: allow a few minutes to wake.
+          for _ in $(seq 1 10); do
+            LIVE=$(curl -fsS --max-time 60 "${RENDER_URL}/api/v1/health" | jq -r '.version // empty' 2>/dev/null || true)
+            if [ "${LIVE}" = "${EXPECTED}" ]; then
+              echo "Render: ${LIVE} ✓"; exit 0
+            fi
+            echo "Render reports '${LIVE:-unreachable}', retrying..."; sleep 20
+          done
+          echo "::error::Render is not serving ${EXPECTED} (last seen: '${LIVE:-unreachable}')"; exit 1
+
+      - name: Worker expects the release
+        if: env.WORKER_URL != ''
+        run: |
+          STATUS=$(curl -fsS --max-time 20 "${WORKER_URL%/}/__minipc/status")
+          GOT=$(echo "${STATUS}" | jq -r '.expected_version // empty')
+          if [ "${GOT}" != "${EXPECTED}" ]; then
+            echo "::error::Worker EXPECTED_VERSION is '${GOT:-unset}', not ${EXPECTED} — the /__minipc/release notify step did not land"
+            exit 1
+          fi
+          echo "Worker EXPECTED_VERSION: ${GOT} ✓"
+
+      - name: Mini PC updated and serving traffic
+        if: env.WORKER_URL != ''
+        # Watchtower pulls :latest when the registrar sees the new EXPECTED_VERSION
+        # (and hourly as a backstop). Until then the Worker answers from Render.
+        env:
+          WAIT_SECONDS: "1200"
+        run: |
+          DEADLINE=$(( $(date +%s) + WAIT_SECONDS ))
+          while :; do
+            HEADERS=$(mktemp)
+            BODY=$(curl -sS --max-time 20 -D "${HEADERS}" "${WORKER_URL%/}/api/v1/health" || true)
+            SERVED=$(grep -i '^x-served-by:' "${HEADERS}" | tail -1 | cut -d: -f2- | tr -d ' \r')
+            LIVE=$(echo "${BODY}" | jq -r '.version // empty' 2>/dev/null || true)
+            if [ "${SERVED}" = "minipc" ] && [ "${LIVE}" = "${EXPECTED}" ]; then
+              echo "Worker → Mini PC on ${LIVE} ✓"; exit 0
+            fi
+            if [ "$(date +%s)" -ge "${DEADLINE}" ]; then
+              echo "::error::Mini PC is not serving ${EXPECTED} after ${WAIT_SECONDS}s (served by '${SERVED:-?}', version '${LIVE:-?}'). Production still works via Render fallback. Check Watchtower: ssh minipc 'docker logs garmincoach-watchtower-1 --tail 20'"
+              echo "Mini PC heartbeat:"
+              curl -fsS --max-time 20 "${WORKER_URL%/}/__minipc/status" \
+                | jq '.heartbeat | {online, local_version, app_healthy, tunnel_healthy, last_seen_at, last_error}' || true
+              exit 1
+            fi
+            echo "Served by '${SERVED:-?}' on '${LIVE:-?}', waiting for Mini PC on ${EXPECTED}..."
+            sleep 30
+          done
+
+      - name: App loads through the Worker
+        if: env.WORKER_URL != ''
+        run: |
+          PAGE=$(curl -fsS --max-time 30 "${WORKER_URL%/}/")
+          if ! grep -q 'id="root"' <<< "${PAGE}"; then
+            echo "::error::Production page did not return the app shell"; exit 1
+          fi
+          echo "App shell loads ✓"
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### Deploy verification: ${EXPECTED:-unknown}"
+            echo ""
+            echo "Login (Google OAuth) is not checked here; sign in once to confirm."
+          } >> "$GITHUB_STEP_SUMMARY"
