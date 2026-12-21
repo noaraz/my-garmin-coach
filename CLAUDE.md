@@ -301,7 +301,7 @@ This function no longer exists in `src/db/database.py`. Alembic (`alembic upgrad
 - **@dnd-kit/sortable drag reorder**: `SortableContext` (horizontal strategy) → `useSortable` per item → `arrayMove` in `onDragEnd`. Drag handle element gets `{...listeners}`, container gets `{...attributes}` + `ref={setNodeRef}`.
 - **@dnd-kit pointer drag**: always add `activationConstraint: { distance: 8 }` to `PointerSensor` — without it, drag conflicts with click handlers and may not activate reliably.
 - **ErrorBoundary**: class component with `getDerivedStateFromError`. Wrap each route element in `App.tsx`.
-- **Vitest + vite.config.ts**: add `/// <reference types="vitest" />` at top of `vite.config.ts` for `test` property to typecheck.
+- **Vitest + vite.config.ts**: add `/// <reference types="vitest/config" />` at top of `vite.config.ts` for `test` property to typecheck (Vitest 4+; the old `"vitest"` reference no longer augments Vite's config type). Vitest 4 is the ceiling while CI/Docker are on Node 20 — Vitest 5 needs Node ≥22.12.
 - **TypeScript strict build**: `npm run build` runs `tsc -b` which is stricter than Vitest. Common gotchas: unused imports/vars, `null` vs `undefined` in props, missing explicit types on `as` casts.
 - **Prod Docker**: `frontend/Dockerfile.prod` (node:20-alpine builder → nginx:alpine), `frontend/nginx.conf` (SPA try_files + `/api/` proxy to `http://backend:8000`).
 - **Docker credential helper**: `docker-credential-desktop` must be in PATH. Prefix commands: `PATH="/Applications/Docker.app/Contents/Resources/bin:$PATH" docker compose ...`
@@ -959,11 +959,6 @@ CSS polish pass — the app is built desktop-first. Key breakpoints needed for c
 Add `slowapi` (or similar) to limit `/api/v1/auth/login` and `/api/v1/auth/register` to e.g. 10 req/min per IP. Required before making the app publicly accessible.
 
 ---
-
----
-
-### ESLint Major Upgrade (v9 → v10)
-`npm audit` reports 5 moderate `brace-expansion` CVEs in eslint v9 dependency tree. Fix requires `npm audit fix --force` which upgrades to eslint v10 (breaking change). Dev-only dependency — not in production bundle. May require lint config updates. After upgrade, restore `--audit-level=moderate` in `.github/workflows/ci.yml` (currently set to `high` to avoid false CI failures).
 
 ---
 

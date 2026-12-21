@@ -474,7 +474,6 @@ Supersedes template-based reconciliation from 2026-03-31.
 |------|----------|-------|
 | Test Run → Zone Update | Medium | Tag a completed workout as zone test, auto-update thresholds from Garmin activity data |
 | Rate Limiting on Auth Routes | Medium | `slowapi` on login/register — required before public access |
-| ESLint v9 → v10 upgrade | Low | 5 moderate `brace-expansion` CVEs (dev-only). Breaking change, may need lint config updates. After upgrade, restore `--audit-level=moderate` in `.github/workflows/ci.yml` |
 | Activity Feed / History | Low | Show completed Garmin activities beyond scheduled workouts |
 | Restrict Docker socket on Mini PC registrar | High | Security review (v1.10 release): `deploy/minipc/docker-compose.minipc.yml` mounts `/var/run/docker.sock` read-write into the registrar → root-equivalent on the host (can read `.env.prod` incl. `GARMIN_CREDENTIAL_KEY`). Put a docker-socket-proxy (e.g. tecnativa, CONTAINERS+POST only) in front, or drop the mount and use a cloudflared healthcheck + autoheal. Pin the registrar image digest. |
 | Remote Mini PC SSH via Tailscale | Low | Install Tailscale (free Personal tier) on Mini PC + Mac so `ssh minipc` works from outside home Wi-Fi |
