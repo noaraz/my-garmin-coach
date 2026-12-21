@@ -1,6 +1,6 @@
 # STATUS.md — GarminCoach Progress Tracker
 
-Last updated: 2026-12-21 — grace window survives retry chains + refresh request timeout
+Last updated: 2026-12-21 — v1.11.0 release (single-activity export + stay signed in across tabs)
 
 ## In Progress
 
@@ -37,7 +37,18 @@ Last updated: 2026-12-21 — grace window survives retry chains + refresh reques
 
 ---
 
-## Refresh Token Grace Hardening (unreleased)
+## v1.11.0 Release ✅
+
+| Task | Status |
+|------|--------|
+| Feature: export a single activity (summary + laps JSON) from the workout detail panel (#129) | ✅ |
+| Fix: refresh-token grace window — cross-tab Web Lock, grace re-issues one live token and survives a 504 retry chain, refresh request times out after 35s; migration `j5d6e7f8a901` adds `refreshtoken.grace_used_at` (#128, #131) | ✅ |
+| Release pipeline: `:latest` (Mini PC) is pushed only after Render reports the new version, i.e. migrations applied (#127) | ✅ |
+| Deps: vitest 3 → 4, frontend `npm audit` is blocking in CI again (#130) | ✅ |
+
+---
+
+## Refresh Token Grace Hardening (v1.11.0)
 
 | Task | Status |
 |------|--------|
@@ -50,7 +61,7 @@ Last updated: 2026-12-21 — grace window survives retry chains + refresh reques
 
 ---
 
-## Release Pipeline: Mini PC After Render Migrations (unreleased)
+## Release Pipeline: Mini PC After Render Migrations (v1.11.0)
 
 | Task | Status |
 |------|--------|
