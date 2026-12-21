@@ -3,6 +3,7 @@ import {
   fetchProfile, fetchHRZones, fetchCalendarRange,
   scheduleWorkout, rescheduleWorkout, syncAll,
   tryRefreshToken, logout, logoutAll, RefreshUnavailableError,
+  exportActivities, exportActivity,
 } from '../api/client'
 
 const mockFetch = vi.fn()
@@ -339,5 +340,53 @@ describe('logoutAll', () => {
         credentials: 'include',
       })
     )
+  })
+})
+
+describe('export downloads', () => {
+  let downloads: string[]
+
+  beforeEach(() => {
+    downloads = []
+    URL.createObjectURL = vi.fn(() => 'blob:test')
+    URL.revokeObjectURL = vi.fn()
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      downloads.push(this.download)
+    })
+  })
+
+  function mockBlobResponse(status = 200) {
+    mockFetch.mockResolvedValueOnce({
+      ok: status >= 200 && status < 300,
+      status,
+      blob: async () => new Blob(['{}'], { type: 'application/json' }),
+    })
+  }
+
+  it('exportActivity requests /calendar/activities/7/export and downloads garmin-export-2026-04-10-garmin-42.json', async () => {
+    mockBlobResponse()
+
+    await exportActivity({ id: 7, date: '2026-04-10', garmin_activity_id: 'garmin-42' })
+
+    expect(mockFetch.mock.calls[0][0]).toBe('/api/v1/calendar/activities/7/export')
+    expect(downloads).toEqual(['garmin-export-2026-04-10-garmin-42.json'])
+  })
+
+  it('exportActivity throws "Export failed: 502" when the response is not ok', async () => {
+    mockBlobResponse(502)
+
+    await expect(
+      exportActivity({ id: 7, date: '2026-04-10', garmin_activity_id: 'garmin-42' }),
+    ).rejects.toThrow('Export failed: 502')
+    expect(downloads).toEqual([])
+  })
+
+  it('exportActivities still requests the range URL and filename', async () => {
+    mockBlobResponse()
+
+    await exportActivities('2026-01-01', '2026-01-31')
+
+    expect(mockFetch.mock.calls[0][0]).toBe('/api/v1/calendar/activities/export?start=2026-01-01&end=2026-01-31')
+    expect(downloads).toEqual(['garmin-export-2026-01-01-2026-01-31.json'])
   })
 })
