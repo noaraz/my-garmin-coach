@@ -190,7 +190,7 @@ Project slash commands in `.claude/commands/`:
 | `/ship-pr` | Full ship workflow: tests → code review → fix prompt → local test steps → update docs → open PR |
 
 `/ship-pr` was renamed from `/ship` (2026-12-21) because Claude Code's built-in `/ship` hides a project command of the same name.
-| `/release` | Release workflow: pre-flight → tests → security review → version bump → tag → push (triggers GitHub Actions gate) |
+| `/release` | Release workflow: pre-flight → tests → security review → version bump → tag → push (triggers GitHub Actions gate) → automatic post-deploy verification (`verify-deploy.yml`) |
 
 ## Workflow Patterns
 
