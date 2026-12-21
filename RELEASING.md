@@ -27,7 +27,7 @@ Semantic versioning: `vMAJOR.MINOR.PATCH`
 | Workflow | File | Trigger | What it does |
 |---|---|---|---|
 | CI | `.github/workflows/ci.yml` | Push to `main` or PR | Backend tests + lint, frontend tests + build |
-| Release | `.github/workflows/release.yml` | Tag `v*.*.*` pushed | Security checks + tests → creates GitHub Release → pushes `ghcr.io` image + triggers Render deploy (sole DB migration owner) + updates Cloudflare Worker `EXPECTED_VERSION` |
+| Release | `.github/workflows/release.yml` | Tag `v*.*.*` pushed | Security checks + tests → creates GitHub Release → pushes `ghcr.io` `:<tag>` + triggers Render deploy (sole DB migration owner) → waits until Render `/api/v1/health` reports the new version → pushes `:latest`, deploys the Worker, updates `EXPECTED_VERSION` (Mini PC never runs new code before migrations) |
 
 **The release workflow is the security gate.** Pushing a tag triggers:
 1. Full test suite (backend pytest + frontend vitest + tsc build)

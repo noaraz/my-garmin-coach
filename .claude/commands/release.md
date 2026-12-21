@@ -234,14 +234,21 @@ After pushing, print:
 The tag push from step 6 triggers the Release workflow. The pipeline pauses for your approval after tests:
 
 ```
-security-and-tests → [APPROVAL GATE] → create-release → deploy to Render & Mini PC (ghcr.io + Cloudflare Worker)
+security-and-tests → [APPROVAL GATE] → create-release → deploy (ghcr :tag → Render → wait for Render health → :latest + Worker + Mini PC)
 ```
 
 **What happens:**
 1. Tests + security checks run automatically (~3 min)
 2. GitHub pauses and sends you an email: *"Your workflow is waiting for approval"*
 3. **You review** → go to **GitHub → Actions → Release workflow → Review deployments** → Approve or Reject
-4. If approved: GitHub Release is created, `ghcr.io/noaraz/my-garmin-coach` is built and pushed, Render deploy hook fires (runs `alembic upgrade head`), and the Cloudflare Worker `EXPECTED_VERSION` is updated (which triggers Watchtower on the Mini PC via `registrar.py`)
+4. If approved: GitHub Release is created, then the `deploy` job runs in this order:
+   1. `ghcr.io/noaraz/my-garmin-coach:<tag>` is built and pushed (**not** `:latest` yet)
+   2. Render deploy hook fires (Render runs `alembic upgrade head` on Neon, then starts uvicorn)
+   3. The job polls `https://my-garmin-coach.onrender.com/api/v1/health` until `version` equals the tag (up to 20 min — Render free-tier builds take ~10)
+   4. Only then: `:latest` is pushed, the Cloudflare Worker is deployed, and `EXPECTED_VERSION` is updated (which triggers Watchtower on the Mini PC via `registrar.py`)
+
+   This keeps the Mini PC (no migrations of its own, same Neon DB) from ever running the new code before the schema is migrated.
+   **If the wait step fails**: Render never went live on the new version (failed migration or stuck build). `:latest`, the Worker and `EXPECTED_VERSION` are untouched, so production stays fully on the previous release. Check Render logs, fix, then **Re-run failed jobs** on the workflow run — never push `:latest`, run wrangler, or call the Render hook by hand.
 5. If rejected: pipeline stops — no release, no deploy
 
 Monitor:
