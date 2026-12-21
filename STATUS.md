@@ -1,6 +1,6 @@
 # STATUS.md — GarminCoach Progress Tracker
 
-Last updated: 2026-12-21 — refresh-token grace window is single use + cross-tab refresh lock
+Last updated: 2026-12-21 — grace window survives retry chains + refresh request timeout
 
 ## In Progress
 
@@ -41,7 +41,9 @@ Last updated: 2026-12-21 — refresh-token grace window is single use + cross-ta
 
 | Task | Status |
 |------|--------|
-| Backend: reuse grace window is single use per rotated token (`refreshtoken.grace_used_at`, migration `j5d6e7f8a901`, atomic conditional UPDATE); second reuse → theft detection; grace use logged at WARNING | ✅ |
+| Backend: reuse grace window re-issues instead of minting freely (`refreshtoken.grace_used_at`, migration `j5d6e7f8a901`): window slides from the latest reuse, each reuse revokes the previous grace token, atomic conditional UPDATE; grace use logged at WARNING | ✅ |
+| Fix (pre-release review): a 504 → retry → 504 chain no longer trips theft detection (single-use grace did) | ✅ |
+| Fix (pre-release review): refresh request times out after 35s so a hung request can't hold the cross-tab lock | ✅ |
 | Frontend: cross-tab Web Lock around `/auth/refresh` so restored tabs don't reuse the same cookie; waiting tab skips the request if another tab already refreshed | ✅ |
 | 777 backend tests, 353 frontend tests passing | ✅ |
 | Verify in production on next `/release` (multi-tab restore stays signed in) | ⏳ |
