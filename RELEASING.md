@@ -26,7 +26,7 @@ Semantic versioning: `vMAJOR.MINOR.PATCH`
 
 | Workflow | File | Trigger | What it does |
 |---|---|---|---|
-| CI | `.github/workflows/ci.yml` | Push to `main` or PR | Backend tests + lint, frontend tests + build |
+| CI | `.github/workflows/ci.yml` | PR to `main` | Backend tests + lint, frontend tests + build — each only when its code changed (`.github/scripts/ci-changes.py`; Markdown and version-only bumps skip) |
 | Release | `.github/workflows/release.yml` | Tag `v*.*.*` pushed | Security checks + tests → creates GitHub Release → pushes `ghcr.io` `:<tag>` + triggers Render deploy (sole DB migration owner) → waits until Render `/api/v1/health` reports the new version → pushes `:latest`, deploys the Worker, updates `EXPECTED_VERSION` (Mini PC never runs new code before migrations) → **verify** job (calls Verify deploy) |
 | Verify deploy | `.github/workflows/verify-deploy.yml` | End of Release, or manually (Actions → Verify deploy → Run workflow; empty version = latest release) | Render `/api/v1/health` = version → Worker `EXPECTED_VERSION` = version → Worker `/api/v1/health` is `X-Served-By: minipc` on the version (waits up to 20 min for Watchtower) → app shell loads. Fails (and emails) without marking the deploy failed; on a Mini PC failure prints its heartbeat. Login is still checked by hand. |
 
