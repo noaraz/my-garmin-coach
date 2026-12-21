@@ -960,6 +960,11 @@ CSS polish pass — the app is built desktop-first. Key breakpoints needed for c
 
 ---
 
+### Export downloads: refresh the token on 401
+`downloadJson()` in `frontend/src/api/client.ts` (used by the toolbar Export JSON and the detail panel's Export activity button) calls `fetch` directly, so it skips the 401 → `tryRefreshToken()` → retry in `request()`. After the 30-min access token expires, Export shows "Export failed — retry" (with misleading "check your connection" advice) until the page is reloaded. Fix: on 401, call `tryRefreshToken()` once (the singleton refresh promise) and retry the download; add a client test for 401 → refresh → successful download. Found in the PR #129 review (2026-12-21).
+
+---
+
 ### Rate Limiting on Auth Routes
 Add `slowapi` (or similar) to limit `/api/v1/auth/login` and `/api/v1/auth/register` to e.g. 10 req/min per IP. Required before making the app publicly accessible.
 
