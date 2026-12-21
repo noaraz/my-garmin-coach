@@ -210,7 +210,7 @@ Release workflow:
 4. Version bump (`frontend/package.json`)
 5. Update + commit STATUS.md (marks release ✅, adds entry to Infrastructure table)
 6. Tag + push — tag lands on the STATUS.md commit
-7. GitHub Actions: tests → approval gate → GitHub Release → Render deploy
+7. GitHub Actions: tests → approval gate → GitHub Release → Render deploy → `:latest` + Worker + Mini PC → **Verify deploy** (automatic post-deploy checks)
 
 ---
 
@@ -219,6 +219,8 @@ Release workflow:
 | Workflow | File | Trigger | What it does |
 |---|---|---|---|
 | CI | `.github/workflows/ci.yml` | push / PR | pytest, pip-audit, vitest, npm audit |
+| Release | `.github/workflows/release.yml` | tag `v*.*.*` | tests + security → approval gate → GitHub Release → Render deploy (migrations) → `:latest` + Worker + Mini PC → verify |
+| Verify deploy | `.github/workflows/verify-deploy.yml` | end of Release, or manual run | Render version, Worker `EXPECTED_VERSION`, Mini PC serving the version, app shell loads |
 | Preview DB Isolation | `.github/workflows/preview-db-isolation.yml` | PR open/push/close | Creates Neon branch `preview/pr-{N}`, injects `DATABASE_URL` into Render preview service, triggers deploy. Deletes branch on PR close. |
 
 ### Preview DB Isolation workflow detail
