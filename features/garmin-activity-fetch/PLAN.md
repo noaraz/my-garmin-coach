@@ -37,7 +37,7 @@ Full activity export with laps. See `docs/superpowers/specs/2026-04-21-export-wo
 - `ExportModal` — `react-day-picker` range picker (last 30 days default)
 - Export JSON button in CalendarPage toolbar
 
-### Single-activity export (added 2026-12-21) 🔄
+### Single-activity export (added 2026-12-21) ✅
 
 Plan: `docs/superpowers/plans/2026-12-21-single-activity-export.md`.
 

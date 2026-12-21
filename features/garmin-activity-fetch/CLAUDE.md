@@ -82,6 +82,7 @@
 
 - **One fetch path**: `_fetch_activity_export(garmin, act, sem)` in `export_service.py` is shared by `build_export()` (range) and `build_activity_export()` (one item). Change the item layout there only.
 - **404 before Garmin**: `build_activity_export` returns `None` for a missing or other user's activity before any Garmin call; the route maps `None` → 404 `"Activity not found"`.
+- **Persist the token first**: the route calls `persist_refreshed_token` *before* the 502 check — garth may have refreshed the OAuth2 token even when the fetch failed.
 - **502, not an empty file**: if the single item carries `"error"`, the route returns 502. The range export keeps per-item `error` entries (best-effort) — don't change that.
 - **Filename**: `garmin-export-<date>-<garmin_activity_id>.json` (backend header + frontend `exportActivity()` must agree).
 

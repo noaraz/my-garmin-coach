@@ -9,10 +9,12 @@ Last updated: 2026-12-21 — v1.10.1 release (stay signed in + Mini PC auto-upda
 | Task | Status |
 |------|--------|
 | Phase 0: docs | ✅ |
-| Backend: shared `_fetch_activity_export` helper + `GET /calendar/activities/{id}/export` | ⬜ |
-| Frontend API: `exportActivity()` + shared download helper | ⬜ |
-| `ExportActivityButton` in the detail panel (completed + unplanned; desktop + mobile) | ⬜ |
-| Visual check (desktop + mobile) + Render preview PR | ⬜ |
+| Backend: shared `_fetch_activity_export` helper + `GET /calendar/activities/{id}/export` (404 before Garmin, 502 on fetch failure, token persisted first) | ✅ |
+| Frontend API: `exportActivity()` + shared download helper | ✅ |
+| `ExportActivityButton` in the detail panel (completed + unplanned; desktop + mobile 44px targets) | ✅ |
+| Local browser check: desktop, 375px, 320px, light + dark | ✅ |
+| 784 backend tests passing; 364 frontend tests passing | ✅ |
+| Verified on Render preview | ⬜ |
 
 ### Strength Workouts + Multi-Workout Days (Plan Coach → Garmin)
 

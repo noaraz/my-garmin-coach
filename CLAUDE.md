@@ -587,6 +587,9 @@ render(<CalendarPage />)
 
 Add this wrapper whenever a component or any of its children uses `useNavigate`, `useParams`, `useLocation`, etc.
 
+### Node 25+ breaks `localStorage` in Vitest (added 2026-12-21)
+The project targets Node 20 (Dockerfiles, CI). On Node 25+ the built-in Web Storage `localStorage` shadows jsdom's and is unusable without a file, so every test touching it fails with `Cannot read properties of undefined (reading 'clear')`. Locally on a newer Node, run `NODE_OPTIONS=--no-webstorage npx vitest run`.
+
 ### `window.matchMedia` not available in jsdom (added 2026-03-19)
 jsdom doesn't implement `matchMedia`. A global stub is in `frontend/src/tests/setup.ts` (default: `matches: false` = light mode). Override per-test before rendering:
 
@@ -660,7 +663,7 @@ Instead, create a local venv:
 
 ```bash
 cd backend
-/Users/noa.raz/.pyenv/versions/3.11.3/bin/python -m venv .venv
+python3.11 -m venv .venv   # any 3.11+ interpreter, e.g. /opt/homebrew/bin/python3.11 (the old pyenv path may not exist)
 .venv/bin/pip install -e ".[dev]"
 .venv/bin/pytest tests/ -v --cov=src --cov-report=term-missing
 .venv/bin/ruff check src/ tests/
