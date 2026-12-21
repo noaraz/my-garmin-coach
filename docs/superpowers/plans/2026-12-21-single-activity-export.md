@@ -45,15 +45,27 @@
 ### Task 0: Docs first (Phase 0)
 
 **Files:**
-- Modify: `STATUS.md` (add an "In Progress — Single-Activity Export" table listing Tasks 1–4, with ⬜ marks)
-- Modify: `features/garmin-activity-fetch/PLAN.md` (under "Export Workouts", add a "Single-activity export" subsection: route, file layout, button placement, mobile rules)
-- Modify: `features/garmin-activity-fetch/CLAUDE.md` (gotchas: the shared `_fetch_activity_export` helper, 404 before any Garmin call, 502 on fetch failure, filename format)
+- Modify: `STATUS.md`: add an "In Progress — Single-Activity Export" table listing Tasks 1–4 with ⬜ marks.
+- Modify: `PLAN.md` (root): in the feature table, add a row "Single-Activity Export" (`features/garmin-activity-fetch/`, depends on Activity Fetch and Workout Detail Panel) marked 🔄, and a short note under the "Workout Detail Panel (Feature 10)" section that finished activities get an Export button.
+- Modify: `CLAUDE.md` (root):
+  - In "FastAPI File Download Endpoints", add: a single-item export reuses the range export's per-item helper (`_fetch_activity_export`), returns 404 before any Garmin call, and returns 502 instead of a file that holds only an error item.
+  - In "WorkoutDetailPanel Patterns", add: `ExportActivityButton` renders only for finished activities (completed or unplanned), always shows (no `garminConnected` guard), uses 44px touch targets on mobile, and shows errors inline.
+- Modify: `features/garmin-activity-fetch/PLAN.md`: under "Export Workouts", add a "Single-activity export" subsection covering the route, file layout, filename, and error codes.
+- Modify: `features/garmin-activity-fetch/CLAUDE.md`: gotchas about the shared `_fetch_activity_export` helper, the 404 before any Garmin call, the 502 on fetch failure, and the filename format.
+- Modify: `features/calendar/CLAUDE.md`: the panel's button order in the completed and unplanned views (Refresh, then Export), and the rule that Export never shows on a planned workout that isn't done.
+- Modify: `features/mobile-responsive/CLAUDE.md`: in the bottom-sheet notes, panel action buttons are full width, `minHeight: 44px`, `15px` text, stacked with an 8px gap, errors shown inline (no modal over the sheet).
 
-- [ ] **Step 1:** Write the three doc edits above, copying the values from the Spec section.
-- [ ] **Step 2: Commit**
+- [ ] **Step 1:** Update `STATUS.md`.
+- [ ] **Step 2:** Update root `PLAN.md`.
+- [ ] **Step 3:** Update root `CLAUDE.md`.
+- [ ] **Step 4:** Update `features/garmin-activity-fetch/PLAN.md`.
+- [ ] **Step 5:** Update `features/garmin-activity-fetch/CLAUDE.md`.
+- [ ] **Step 6:** Update `features/calendar/CLAUDE.md` and `features/mobile-responsive/CLAUDE.md`.
+- [ ] **Step 7:** Run `claude-md-management:claude-md-improver` to audit all CLAUDE.md files touched above, and apply its fixes.
+- [ ] **Step 8: Commit**
 
 ```bash
-git add STATUS.md features/garmin-activity-fetch/
+git add STATUS.md PLAN.md CLAUDE.md features/garmin-activity-fetch/ features/calendar/CLAUDE.md features/mobile-responsive/CLAUDE.md
 git commit -m "docs: plan single-activity export"
 ```
 
@@ -151,10 +163,11 @@ git commit -m "docs: plan single-activity export"
 ### Task 4: Visual check (desktop + mobile), docs wrap-up, PR with Render preview
 
 **Files:**
-- Modify: `STATUS.md` (mark Tasks 0–4 ✅, add test counts), `features/garmin-activity-fetch/PLAN.md` (✅)
+- Modify: `STATUS.md` (mark Tasks 0–4 ✅, add test counts), root `PLAN.md` (row 🔄 → ✅), `features/garmin-activity-fetch/PLAN.md` (✅)
 - Optional, only if a card text lists export: `frontend/src/pages/HelpPage.tsx`
 
 - [ ] **Step 1: Desktop check.** Run the dev stack, open the calendar, and open the panel on a completed workout and on an unplanned activity. Expected: "Export activity" sits under "Refresh from Garmin", and clicking it downloads `garmin-export-<date>-<id>.json` containing one activity with `laps`. Open a planned, not-done workout. Expected: no Export button.
 - [ ] **Step 2: Mobile check.** In the browser pane run `resize_window` with the `mobile` preset (375×812), then also 320px wide. Open the panel from the Calendar day view **and** from the Today page. Expected: the bottom sheet shows the full-width 44px buttons stacked under Refresh, labels on one line, the button reachable by scrolling inside the 60vh sheet and not hidden by the tab bar, and the inline error readable in both light and dark themes. Screenshot each state. Reset with the `desktop` preset.
-- [ ] **Step 3:** Run the `wrap-up-docs-check` skill and update STATUS.md / feature docs.
-- [ ] **Step 4: Open the PR via `/ship`**, with a title that **contains `[Render Preview]`**, e.g. `feat: export a single activity from the detail panel [Render Preview]`. Then check the deployment: `gh api repos/noaraz/my-garmin-coach/deployments -q '.[0].id'`, then `gh api repos/noaraz/my-garmin-coach/deployments/<id>/statuses -q '.[0] | {state, environment_url}'`. Expected: `success` with a preview URL. Then repeat Step 2's mobile check on the preview URL, including a real phone if available (iOS Safari opens blob downloads in a preview/share sheet; confirm the file saves).
+- [ ] **Step 3:** Run `claude-md-management:revise-claude-md` to record what this session learned (anything the build turned up that the Phase 0 notes missed) in root `CLAUDE.md` and the three feature `CLAUDE.md` files.
+- [ ] **Step 4:** Run the `wrap-up-docs-check` skill, then mark STATUS.md and both PLAN.md files ✅ and commit (`docs: single-activity export done`).
+- [ ] **Step 5: Open the PR via `/ship`**, with a title that **contains `[Render Preview]`**, e.g. `feat: export a single activity from the detail panel [Render Preview]`. Then check the deployment: `gh api repos/noaraz/my-garmin-coach/deployments -q '.[0].id'`, then `gh api repos/noaraz/my-garmin-coach/deployments/<id>/statuses -q '.[0] | {state, environment_url}'`. Expected: `success` with a preview URL. Then repeat Step 2's mobile check on the preview URL, including a real phone if available (iOS Safari opens blob downloads in a preview/share sheet; confirm the file saves).
