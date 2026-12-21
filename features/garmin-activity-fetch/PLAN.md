@@ -37,6 +37,15 @@ Full activity export with laps. See `docs/superpowers/specs/2026-04-21-export-wo
 - `ExportModal` — `react-day-picker` range picker (last 30 days default)
 - Export JSON button in CalendarPage toolbar
 
+### Single-activity export (added 2026-12-21) 🔄
+
+Plan: `docs/superpowers/plans/2026-12-21-single-activity-export.md`.
+
+- `GET /api/v1/calendar/activities/{activity_id}/export` → JSON download, same layout as the range export: `{exported_at, date_range: {start, end}, activities: [<one item>]}` with `start == end == activity.date`
+- Filename: `garmin-export-<date>-<garmin_activity_id>.json`
+- 404 when missing or not owned (checked before any Garmin call); 502 when the Garmin fetch fails; 403 when Garmin is not connected
+- `ExportActivityButton` in `WorkoutDetailPanel` under "Refresh from Garmin" — completed and unplanned views only; mobile: full width, 44px touch target
+
 ## Original Scope
 - New `GarminActivity` DB table + alembic migration
 - `ActivityFetchService` for fetch/dedup/match

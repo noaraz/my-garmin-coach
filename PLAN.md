@@ -100,6 +100,7 @@ and `CLAUDE.md` (patterns, gotchas) in `features/<name>/`.
 | 11 | Plan Coach | `features/plan-coach/` | calendar, garmin-activity-fetch | 🟡 |
 | 12 | Status Indicators | `features/status-indicators/` | calendar, settings | ✅ |
 | 13 | Mobile Responsive | `features/mobile-responsive/` | all frontend | ✅ |
+| — | Single-Activity Export | `features/garmin-activity-fetch/` | activity-fetch, workout-detail-panel | 🔄 |
 | — | Zones UX | `features/zone-engine/` | zone-engine, status-indicators | ✅ |
 
 Features 2–4 are pure logic with zero I/O. Feature 5 adds persistence.
@@ -152,6 +153,7 @@ The core value — what TrainingPeaks does that we're replicating:
 2. Three states: Planned (actions: reschedule, edit, remove), Completed (compliance comparison, unpair), Unplanned (read-only metrics)
 3. Notes field with debounced auto-save
 4. Panel uses already-loaded CalendarResponse data — zero additional DB queries
+5. Finished activities (completed or unplanned) get an "Export activity" button → one-activity JSON download
 ```
 
 ---

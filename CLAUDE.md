@@ -393,6 +393,7 @@ const hasDistance = distanceM   != null && distanceM   > 0
 - **formatPace**: Already exists in `frontend/src/utils/formatting.ts` — `formatPace(secPerKm)` → `"6:00/km"`
 - **Panel close**: X button, click backdrop, Escape key — all handled in `WorkoutDetailPanel.tsx`
 - **`onSync` always wired, no `garminConnected` guard**: Pass `onSync` unconditionally — the API returns an error if Garmin is not connected; the panel swallows it silently and re-enables the button via `finally`. Gating on `garminConnected` hides the button while context is loading (`null`).
+- **`ExportActivityButton`**: rendered only for finished activities (completed view when `workout.activity`, and unplanned view) — never for a planned, not-done workout. Always shown (no `garminConnected` guard); errors render inline with `role="alert"`. Mobile: full width, `minHeight: 44px`, `15px` text.
 - **`syncOneWorkout(id)` in `useCalendar`**: calls `POST /api/v1/sync/{id}`, refetches calendar range, returns `SyncStatusItem { id, date, sync_status, garmin_workout_id }`. Patch `selectedWorkout` separately after the call — the refetched `workouts[]` array does not auto-update `selectedWorkout`.
 
 ## Alembic + SQLite Gotchas (added 2026-03-17)
@@ -1001,4 +1002,5 @@ async def export_resource(
 - **Service layer** — business logic in a service function, not the route handler
 - **DB before Garmin** — query DB first, commit/close session work, then make external API calls
 - **Parallel external calls** — `asyncio.gather()` + `asyncio.Semaphore(5)` for concurrent Garmin calls
+- **Single-item exports reuse the range export's per-item helper** (`_fetch_activity_export` in `export_service.py`) — never copy the fetch logic. Look up + ownership-check the row (404 for missing *and* not-owned) **before** any Garmin call. A failed Garmin fetch returns **502**, never a file holding only an `error` item (the range export keeps per-item `error` entries — that stays).
 - **`json.dumps(..., default=str)`** — handles datetime/date serialization automatically

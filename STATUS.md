@@ -4,6 +4,16 @@ Last updated: 2026-12-21 — v1.10.1 release (stay signed in + Mini PC auto-upda
 
 ## In Progress
 
+### Single-Activity Export (detail panel)
+
+| Task | Status |
+|------|--------|
+| Phase 0: docs | ✅ |
+| Backend: shared `_fetch_activity_export` helper + `GET /calendar/activities/{id}/export` | ⬜ |
+| Frontend API: `exportActivity()` + shared download helper | ⬜ |
+| `ExportActivityButton` in the detail panel (completed + unplanned; desktop + mobile) | ⬜ |
+| Visual check (desktop + mobile) + Render preview PR | ⬜ |
+
 ### Strength Workouts + Multi-Workout Days (Plan Coach → Garmin)
 
 | Task | Status |
