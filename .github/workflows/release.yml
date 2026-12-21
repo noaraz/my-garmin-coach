@@ -199,3 +199,13 @@ jobs:
             -H "Authorization: Bearer ${MINIPC_SYNC_SECRET}" \
             -H "Content-Type: application/json" \
             -d "{\"version\":\"${VERSION}\"}"
+
+  verify:
+    name: Verify deploy
+    needs: deploy
+    # Separate job: a failure here (e.g. Mini PC not updated in time) means the
+    # release is out but needs a look — it emails you without marking deploy failed.
+    uses: ./.github/workflows/verify-deploy.yml
+    with:
+      version: ${{ github.ref_name }}
+    secrets: inherit
