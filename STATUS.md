@@ -1,10 +1,23 @@
 # STATUS.md — GarminCoach Progress Tracker
 
-Last updated: 2026-12-21 — CI skips tests when no code changed
+Last updated: 2026-12-21 — after v1.11.1: release pipeline + verify job confirmed in production
 
 ## In Progress
 
-### Single-Activity Export (detail panel)
+_Nothing in progress._
+
+---
+
+## CI: Skip Tests Without Code Changes ✅ (#135, CI only — no release needed)
+
+| Task | Status |
+|------|--------|
+| `changes` job + `.github/scripts/ci-changes.py`: backend/frontend test jobs run only when their code changed; Markdown and app-version-only bumps skip | ✅ |
+| Checked against today's commits: #132/#134 bumps and #133 → both skipped; #129/#130/#131 → both run | ✅ |
+
+---
+
+## Single-Activity Export ✅ (v1.11.0)
 
 | Task | Status |
 |------|--------|
@@ -14,9 +27,12 @@ Last updated: 2026-12-21 — CI skips tests when no code changed
 | `ExportActivityButton` in the detail panel (completed + unplanned; desktop + mobile 44px targets) | ✅ |
 | Local browser check: desktop, 375px, 320px, light + dark | ✅ |
 | 784 backend tests passing; 364 frontend tests passing | ✅ |
-| Verified on Render preview | ⬜ |
+| Shipped in v1.11.0 (#129); production deploy verified (health, Mini PC, app shell) | ✅ |
+| Export a real activity from the detail panel in production | ⬜ |
 
-### Strength Workouts + Multi-Workout Days (Plan Coach → Garmin)
+---
+
+## Strength Workouts + Multi-Workout Days ✅ (v1.10.0)
 
 | Task | Status |
 |------|--------|
@@ -37,15 +53,6 @@ Last updated: 2026-12-21 — CI skips tests when no code changed
 
 ---
 
-## CI: Skip Tests Without Code Changes (unreleased)
-
-| Task | Status |
-|------|--------|
-| `changes` job + `.github/scripts/ci-changes.py`: backend/frontend test jobs run only when their code changed; Markdown and app-version-only bumps skip | ✅ |
-| Checked against today's commits: #132/#134 bumps and #133 → both skipped; #129/#130/#131 → both run | ✅ |
-
----
-
 ## v1.11.1 Release ✅
 
 | Task | Status |
@@ -54,14 +61,14 @@ Last updated: 2026-12-21 — CI skips tests when no code changed
 
 ---
 
-## Post-Deploy Verification Job (v1.11.1)
+## Post-Deploy Verification Job ✅ (v1.11.1)
 
 | Task | Status |
 |------|--------|
 | `.github/workflows/verify-deploy.yml` (reusable + manual): Render version, Worker `EXPECTED_VERSION`, Mini PC serving the version via the Worker (up to 20 min), app shell loads | ✅ |
 | `release.yml`: `verify` job after `deploy`; `/release` step 11 now relies on it (login stays manual) | ✅ |
 | Check scripts run by hand against production for v1.11.0 — all pass | ✅ |
-| First run inside the Release workflow on the next `/release` | ⏳ |
+| First run inside the Release workflow: v1.11.1 — all checks passed | ✅ |
 
 ---
 
@@ -85,17 +92,18 @@ Last updated: 2026-12-21 — CI skips tests when no code changed
 | Fix (pre-release review): refresh request times out after 35s so a hung request can't hold the cross-tab lock | ✅ |
 | Frontend: cross-tab Web Lock around `/auth/refresh` so restored tabs don't reuse the same cookie; waiting tab skips the request if another tab already refreshed | ✅ |
 | 777 backend tests, 353 frontend tests passing | ✅ |
-| Verify in production on next `/release` (multi-tab restore stays signed in) | ⏳ |
+| Released in v1.11.0; migration `j5d6e7f8a901` applied on Neon by Render | ✅ |
+| Confirm in production: restore several tabs after the access token expires, all stay signed in | ⏳ |
 
 ---
 
-## Release Pipeline: Mini PC After Render Migrations (v1.11.0)
+## Release Pipeline: Mini PC After Render Migrations ✅ (v1.11.0)
 
 | Task | Status |
 |------|--------|
 | `release.yml` `deploy`: push `:<tag>` only → Render hook → poll Render `/api/v1/health` until version = tag (20 min cap) → push `:latest` → Worker deploy → `/__minipc/release`. Mini PC can no longer pull new code before `alembic upgrade head` finished on Neon | ✅ |
 | Docs: infra CLAUDE.md, failover spec, `/release` step 10; corrected the `batch_alter_table` PostgreSQL note (it renders to plain `ALTER TABLE`) | ✅ |
-| First real run happens on the next `/release` (workflow cannot be run locally) | ⏳ |
+| First real run in v1.11.0: Render reported 1.11.0 before `:latest` was pushed; Watchtower then updated the Mini PC (`Scanned=1 Updated=1`) | ✅ |
 
 ---
 
@@ -261,7 +269,7 @@ PR: #83 (`feature/activity-refresh`)
 | Pre-flight checks (branch clean, tags fetched) | ✅ |
 | Full test suite (621 backend + 330 frontend, 80.66% coverage) | ✅ |
 | Version bump (frontend/package.json → 1.7.0) | ✅ |
-| Tag + push | ⏳ |
+| Tag + push | ✅ |
 
 ---
 
@@ -291,7 +299,7 @@ Implementation plan: `docs/superpowers/plans/2026-04-14-garminconnect-03x-migrat
 | Full test suite (603 backend + 330 frontend, 82.22% coverage) | ✅ |
 | Security review (no findings) | ✅ |
 | Version bump (frontend/package.json → 1.6.3) | ✅ |
-| Tag + push | ⏳ |
+| Tag + push | ✅ |
 
 ---
 
@@ -303,7 +311,7 @@ Implementation plan: `docs/superpowers/plans/2026-04-14-garminconnect-03x-migrat
 | Full test suite (598 backend + 325 frontend, 81.77% coverage) | ✅ |
 | Security review (no findings) | ✅ |
 | Version bump (frontend/package.json → 1.6.2) | ✅ |
-| Tag + push | ⏳ |
+| Tag + push | ✅ |
 
 ---
 
@@ -316,7 +324,7 @@ Implementation plan: `docs/superpowers/plans/2026-04-14-garminconnect-03x-migrat
 | Security review (no findings ≥ 80) | ✅ |
 | Fix: backend _zone_label open target_type guard | ✅ |
 | Version bump (frontend/package.json → 1.6.1) | ✅ |
-| Tag + push | ⏳ |
+| Tag + push | ✅ |
 
 ---
 
